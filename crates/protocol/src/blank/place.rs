@@ -1,6 +1,6 @@
 use std::ops::RangeInclusive;
 
-use tako_protocol::blank::Blank;
+use super::Blank;
 
 const CLOSERS: [char; 3] = ['}', ')', ']'];
 const OPENERS: [char; 4] = ['{', '(', '[', ':'];
@@ -52,14 +52,30 @@ fn goes_on(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use tako_testkit::sample_blank;
-
     use super::*;
+    use crate::arm::ArmId;
+    use crate::blank::BlankState;
+    use crate::storage::RepoId;
+    use crate::task::Author;
+
+    fn blank(name: &str, line: u32) -> Blank {
+        Blank {
+            by: Author {
+                name: "Writer".to_string(),
+                arm: ArmId("writer-1".to_string()),
+            },
+            repo: RepoId("github.com/example/sync-service".to_string()),
+            path: "src/sync/client.ts".to_string(),
+            line,
+            name: name.to_string(),
+            decide: "When does the client stop trying?".to_string(),
+            state: BlankState::Open,
+            versions: None,
+        }
+    }
 
     fn part_in(code: &str, line: u32, name: &str) -> Option<RangeInclusive<usize>> {
-        let mut blank = sample_blank();
-        blank.line = line;
-        blank.name = name.to_string();
+        let blank = blank(name, line);
         let lines = code.lines().enumerate();
         lines_of_your_part(&blank, lines.map(|(at, text)| (at + 1, text)))
     }
@@ -87,8 +103,7 @@ mod tests {
     #[test]
     fn a_gap_between_the_lines_ends_the_part() {
         let lines = [(4, "fn giveUp() {"), (5, "  1"), (9, "  2")];
-        let mut blank = sample_blank();
-        blank.line = 4;
+        let blank = blank("giveUp()", 4);
         let part = lines_of_your_part(&blank, lines.into_iter());
         assert_eq!(part, Some(4..=5));
     }

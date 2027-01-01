@@ -145,7 +145,7 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
     let cast = Cast::read(daemon, &params.session, &folders).await?;
     let cast = cast.for_task(for_task.clone());
     let picked = pick(&loops, &cast, choice.shown())?;
-    let learns = learns(learn, &picked, &choice.prompt, &folders)?;
+    let learns = learns(daemon, learn, &picked, &choice.prompt, &folders)?;
     daemon.add_repos(&params.session, &identified.repos);
     let beginning = Beginning {
         session: &params.session,
@@ -166,6 +166,7 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
         beginning.plan(daemon, &choice.shown()),
     )?;
     let run = beginning.run(task, choice.prompt, places, learns);
+    learning_session::stays_out_of_pull_requests(daemon, &run);
     let first = runner::begin(daemon, run, cast).await?;
     Ok(Started::Loop(first))
 }
@@ -199,20 +200,25 @@ pub(super) fn teaches_you(picked: &Loop) -> bool {
 }
 
 pub(super) fn learns(
+    daemon: &Daemon,
     learn: Option<Learn>,
     picked: &Loop,
     prompt: &str,
     folders: &[(PathBuf, RepoId)],
 ) -> Result<Option<LearningRun>, RpcError> {
+    let from_your_level = |own: LearningRun| {
+        let level = daemon.learner().level_of(&own.topic);
+        own.at_level(level)
+    };
     match learn {
         Some(_) if !teaches_you(picked) => Err(RpcError::invalid_request(NO_LOOP_TEACHES)),
-        Some(learn) => Ok(Some(LearningRun::of_the_pick(learn))),
+        Some(learn) => Ok(Some(from_your_level(LearningRun::of_the_pick(learn)))),
         None if teaches_you(picked) => {
             let named = folders.iter().find_map(|(folder, repo)| {
                 let files = read_prompt::files_named_in(prompt, folder);
                 (!files.is_empty()).then(|| (repo.clone(), files))
             });
-            Ok(Some(LearningRun::about(prompt, named)))
+            Ok(Some(from_your_level(LearningRun::about(prompt, named))))
         }
         None => Ok(None),
     }

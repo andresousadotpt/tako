@@ -1,71 +1,20 @@
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::json;
 use tako_integration::arms::rpc_error;
-use tako_integration::loops::{Actor, LoopTest, call, turn, verdict};
-use tako_protocol::client::CallError;
-use tako_protocol::learning_session::{
-    Learn, Pretest, PretestReply, ShownAt, TaskPretestParams, Topic, YouSaid,
+use tako_integration::lessons::{
+    LOOK_FOR, SECOND, STAGES, TOPIC, actors, asks, finds_the_idea, in_the_readme, is_asked, is_in,
+    learn, learning, pick, reply, right_choice, until_pretest,
 };
-use tako_protocol::task::{Confidence, LoopRunState, LoopStopped, RunStageState, Task};
-use tako_protocol::types::Empty;
+use tako_integration::loops::{LoopTest, turn, verdict};
+use tako_protocol::learning_session::{Pretest, PretestReply, ShownAt, YouSaid};
+use tako_protocol::task::{LoopRunState, LoopStopped, RunStageState};
 use takod::CoachTimes;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
-const STAGES: &str = "stages:\n    - stage: read\n      arms: [reader]\n    - stage: pretest\n    - gate: plan\n    - stage: write\n      arms: [writer]\n    - stage: explain\n    - stage: due\n    - stage: close\n    - stage: keep\n";
-const TOPIC: &str = "How the retry sends a key";
-const SECOND: &str = "Keys live for 24 hours.";
-const LOOK_FOR: &str = "who makes the key, and when";
 const PAGE: &str = "https://example.com/keys";
 const OPENS_THE_PAGE: &str = "    - send: { sessionUpdate: tool_call, toolCallId: page-1, title: Fetch, kind: fetch, rawInput: { url: \"https://example.com/keys\" } }\n";
 const HANGS: &str = "    - expect: session/prompt\n    - wait_for_cancel\n";
-
-fn learning() -> String {
-    format!("name: ship\nintent: learning\nlearning: full\n{STAGES}")
-}
-
-fn question(text: &str, answer: &str, source: &Value) -> Value {
-    let mut question = json!({
-        "text": text,
-        "ability": "understanding",
-        "choices": ["Saved twice", "Saved once, by its key", "The client drops it"],
-        "right": 2,
-        "answer": answer,
-    });
-    for (name, value) in source.as_object().unwrap() {
-        question[name] = value.clone();
-    }
-    question
-}
-
-fn asks(source: &Value) -> String {
-    let asked = json!({
-        "concepts": ["idempotency"],
-        "look_for": LOOK_FOR,
-        "questions": [
-            question("What happens to a second write?", "The server sees the same key.", source),
-            question("How long does a key live?", SECOND, source),
-        ],
-    });
-    turn(&call("pretest_ask", asked), "I asked.")
-}
-
-fn in_the_readme() -> Value {
-    json!({ "path": "README.md", "line": 1 })
-}
-
-fn actors<'a>(reader: &'a str, writer: &'a str, coach: &'a str) -> [Actor<'a>; 3] {
-    let actor = |name, fields, turns| Actor {
-        name,
-        fields,
-        turns,
-    };
-    [
-        actor("reader", "tools: [read, web]", reader),
-        actor("writer", "tools: [read, edit]", writer),
-        actor("coach", "tools: [read]", coach),
-    ]
-}
 
 fn prepare(loop_file: &str, reader: &str, coach: &str) -> LoopTest {
     prepare_with(CoachTimes::default(), loop_file, reader, coach)
@@ -75,69 +24,6 @@ fn prepare_with(times: CoachTimes, loop_file: &str, reader: &str, coach: &str) -
     let writer = turn("", "I wrote an example.");
     let actors = actors(reader, &writer, coach);
     LoopTest::prepare_with(times, FAKE_AGENT, loop_file, &actors)
-}
-
-fn finds_the_idea() -> String {
-    turn("", "A retry sends the key again.")
-}
-
-fn learn(test: &LoopTest, files: &[&str]) {
-    let topic = Topic {
-        name: TOPIC.to_string(),
-        repo: None,
-        files: files.iter().map(ToString::to_string).collect(),
-        concepts: Vec::new(),
-    };
-    let mut params = test.arms.params(None, "reader", "");
-    params.learn = Some(Learn {
-        topic,
-        why: None,
-        minutes: 50,
-    });
-    test.arms.app.start_arm(&params).unwrap();
-}
-
-fn pretest(task: &Task) -> Option<&Pretest> {
-    task.pretest()
-}
-
-fn until_pretest(test: &LoopTest, is_so: impl Fn(&Pretest) -> bool) -> Task {
-    test.until_task(|task| pretest(task).is_some_and(&is_so))
-}
-
-fn is_asked(pretest: &Pretest) -> bool {
-    matches!(pretest, Pretest::Asks { .. })
-}
-
-fn is_in(task: &Task, state: &LoopRunState) -> bool {
-    task.run.as_ref().is_some_and(|run| run.state == *state)
-}
-
-fn reply(test: &LoopTest, reply: PretestReply) -> Result<Empty, CallError> {
-    test.arms.app.answer_pretest(&TaskPretestParams {
-        session: test.arms.session.clone(),
-        task: test.task().task,
-        reply,
-        seconds: 7,
-    })
-}
-
-fn pick(question: usize, choice: usize) -> PretestReply {
-    PretestReply::Pick {
-        question,
-        choice,
-        confidence: Confidence::FairlySure,
-    }
-}
-
-fn right_choice(task: &Task) -> usize {
-    let Some(Pretest::Asks { choices, .. }) = pretest(task) else {
-        panic!("no question is open: {task:?}");
-    };
-    let right = choices
-        .iter()
-        .position(|own| own == "Saved once, by its key");
-    right.unwrap()
 }
 
 fn history_of(test: &LoopTest, agent: &str) -> String {
@@ -181,7 +67,7 @@ fn you_guess_before_anyone_teaches_you() {
     reply(&test, PretestReply::DontKnow { question: 1 }).unwrap();
 
     let after = until_pretest(&test, |own| matches!(own, Pretest::Shows { .. }));
-    let Some(Pretest::Shows { answers, look_for }) = pretest(&after) else {
+    let Some(Pretest::Shows { answers, look_for }) = after.pretest() else {
         unreachable!();
     };
     let you: Vec<YouSaid> = answers.iter().map(|own| own.you).collect();
@@ -196,7 +82,7 @@ fn you_guess_before_anyone_teaches_you() {
 
     reply(&test, PretestReply::GoOn).unwrap();
     let waits = test.until_task(|task| is_in(task, &LoopRunState::WaitsForGo));
-    assert_eq!(pretest(&waits), None);
+    assert_eq!(waits.pretest(), None);
     let events = test.learner_events();
     let of_the_pretest = events
         .lines()
@@ -323,7 +209,7 @@ fn with_no_folder_the_answer_counts_for_the_concept() {
     reply(&test, PretestReply::DontKnow { question: 1 }).unwrap();
 
     let shown = until_pretest(&test, |own| matches!(own, Pretest::Shows { .. }));
-    let Some(Pretest::Shows { answers, .. }) = pretest(&shown) else {
+    let Some(Pretest::Shows { answers, .. }) = shown.pretest() else {
         unreachable!();
     };
     let url = PAGE.to_string();

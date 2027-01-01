@@ -17,7 +17,8 @@ mod retro;
 mod side_arm;
 
 pub use blank::{
-    Left, answer as answer_blank, leave as leave_a_part, may_leave_a_part, part_for_you,
+    Left, NOT_OPEN, answer as answer_blank, coach_checks, goes_back_to_the_writer, is_changed,
+    leave as leave_a_part, may_leave_a_part, part_for_you,
 };
 pub use coach::{
     CoachPart, ThenAsks, Wanted, answered, ask, ask_with_reasons, coach_of, ended as coach_ended,
@@ -59,7 +60,8 @@ pub fn after_a_restart(daemon: &Arc<Daemon>) {
         if let Some(run) = daemon.runs().get(&session) {
             explain::gave_no_answer(daemon, &run);
             blank::opens(daemon, &run);
-            learning_session::after_a_restart(daemon, &run);
+            blank::isnt_checked(daemon, &run);
+            learning_session::isnt_ready(daemon, &run);
         }
     }
 }

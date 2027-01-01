@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::arm::ArmId;
 use crate::client::{CallError, Client};
 use crate::explain::LineOfCode;
 use crate::learner::{Ability, Question, Share};
@@ -69,10 +70,22 @@ pub struct Learn {
 pub struct LearningSession {
     pub topic: Topic,
     pub minutes: u32,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub guess_comes_first: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_arms: Vec<ArmId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pretest: Option<Pretest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form: Option<Form>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_no_part_for_you: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Form {
+    ExampleFirst,
+    TryFirst,
+    WriteItAll,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -13,9 +13,9 @@ use tako_redact::redact;
 use super::tools::schema_object;
 use super::{blank, evidence};
 use crate::daemon::Daemon;
-use crate::learning;
 use crate::loops::record::{RunArm, StageResult, TaskRun};
 use crate::tasks::{self, TakesSteps};
+use crate::{learning, learning_session};
 
 pub const STEP_ADD: &str = "step_add";
 pub const RESULT_SET: &str = "result_set";
@@ -73,7 +73,10 @@ pub fn list(daemon: &Daemon, arm: &ArmId) -> Vec<Tool> {
         says.then(|| result_set_tool(RESULT_SET_ABOUT))
     };
     let evidence_add = learning::adds_evidence(&run, &own).then(evidence::tool);
-    let blank_leave = learning::may_leave_a_part(daemon, &run, &own).then(blank::tool);
+    let blank_leave = learning::may_leave_a_part(daemon, &run, &own).then(|| {
+        let form = learning_session::form_for(&run, own.may_edit);
+        blank::tool(form)
+    });
     let tools = step_add.into_iter().chain(result_set);
     tools.chain(evidence_add).chain(blank_leave).collect()
 }

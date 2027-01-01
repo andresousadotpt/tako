@@ -3,6 +3,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use tako_protocol::RpcError;
 use tako_protocol::arm::ArmId;
+use tako_protocol::blank::BlankReply;
 use tako_protocol::loop_file::{LoopEntry, LoopStage, StageRuns};
 use tako_protocol::model::{ModelSetting, ModelSource};
 use tako_protocol::storage::RepoId;
@@ -26,7 +27,7 @@ use crate::comeback_methods;
 use crate::daemon::Daemon;
 use crate::definitions::arm::Arm;
 use crate::learning;
-use crate::learning_session;
+use crate::learning_session::{self, CodeGoes, ForAnArm};
 use crate::model_settings::Levels;
 use crate::tasks;
 use crate::worktrees::handoffs;
@@ -112,6 +113,9 @@ pub async fn go_on(
     match run.run.state {
         RunState::Running | RunState::Done => {
             return Err(RpcError::invalid_request("This loop doesn't wait for you."));
+        }
+        RunState::WaitsForYourPart if learning_session::says_there_is_none(&run) => {
+            return learning_session::answer_your_part(daemon, &run, BlankReply::GoOn).await;
         }
         RunState::WaitsForYourPart if run.learning.a_part_is_yours => {
             return Err(RpcError::invalid_request(WRITE_YOUR_PART));
@@ -273,7 +277,10 @@ fn after_the_stage(daemon: &Daemon, session: &SessionId, cast: &Cast) -> Option<
                 return Some(next);
             }
             let end = run.stage_end()?;
-            let next = if run.learning.a_part_is_yours && end == StageEnd::Passed {
+            let has_passed = end == StageEnd::Passed;
+            let next = if has_passed
+                && (run.learning.a_part_is_yours || learning_session::there_is_none(run))
+            {
                 run.run.wait_for_your_part()
             } else {
                 run.run.stage_ended(end, |stage| cast.plays(stage))
@@ -621,22 +628,42 @@ async fn start_new(
         .as_ref()
         .and_then(|repo| run.place_in(repo))
         .is_some_and(|place| place.worktree().is_some());
+    let part_for_you = learning::part_for_you(daemon, run, &repo, arm.may_edit());
     let prompt = ArmPrompt {
         task: &run.prompt,
         words_at_the_gate: words.as_deref(),
         role: &arm.prompt,
         this_stage: stage.prompt.as_deref(),
         learning_session: run.learns.as_ref().map(|own| {
-            let finds_the_idea = run.finds_the_idea(&stage.name);
-            learning_session::for_an_arm(own, finds_the_idea)
+            let code_goes = if shares_a_worktree {
+                CodeGoes::InACopy
+            } else {
+                CodeGoes::InNewFiles
+            };
+            let job = match (
+                learning_session::form_for(run, arm.may_edit()),
+                part_for_you,
+            ) {
+                _ if run.finds_the_idea(&stage.name) => ForAnArm::FindsTheIdea,
+                (Some(form), Some(size)) => ForAnArm::LeavesAPart {
+                    form,
+                    size,
+                    code_goes,
+                },
+                _ => ForAnArm::Helps,
+            };
+            learning_session::for_an_arm(own, job)
         }),
         step: step.as_ref().map(|step| step.text.as_str()),
         handoffs: given(&handoffs),
         changes_files: Vec::new(),
         steps_changed: diffs.of_each_step(works_in.as_ref()),
         writes_the_plan: arm.writes_the_plan(),
-        leaves_a_part: learning::part_for_you(daemon, run, &repo, arm.may_edit()),
-        tells_the_story: arm.may_edit() && shares_a_worktree && stage.on_fail.is_none(),
+        leaves_a_part: part_for_you.filter(|_| run.learns.is_none()),
+        tells_the_story: arm.may_edit()
+            && shares_a_worktree
+            && stage.on_fail.is_none()
+            && run.learns.is_none(),
         says_if_it_passed: stage.on_fail.is_some(),
         works_beside_the_loop: false,
     };

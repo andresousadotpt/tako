@@ -18,7 +18,7 @@ use jiff::tz::TimeZone;
 use tako_app::worktrees::{CantList, Listing, OlderChanges};
 use tako_protocol::arm::ArmId;
 use tako_protocol::ask::{ErrorSource, ShownError};
-use tako_protocol::blank::Blank;
+use tako_protocol::blank::{Blank, lines_of_your_part};
 use tako_protocol::diff::FileDiff;
 use tako_protocol::learner::LearnerReadParams;
 use tako_protocol::session::{ArmState, SessionInfo};
@@ -30,7 +30,6 @@ use tako_protocol::worktree::{GitFailedData, Watching};
 use tako_protocol::{CallError, code};
 use tako_terminal::visible;
 
-use crate::blank_card::place::lines_of_your_part;
 use crate::blank_card::{BlankCard, WhereToWrite, YourPart};
 use crate::connection::Connection;
 use crate::diff_colors::{Marks, id_at, line_color, word_colors};

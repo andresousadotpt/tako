@@ -6,16 +6,16 @@ use tako_protocol::RpcError;
 use tako_protocol::arm::ArmId;
 use tako_protocol::learner::{Ability, HowSkipped, Question};
 use tako_protocol::learning_session::{
-    self as protocol, PretestAnswer, PretestReply, ShownAt, TaskPretestParams, YouSaid,
+    self as protocol, PretestAnswer, PretestReply, ShownAt, TaskPretestParams, Topic, YouSaid,
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::Confidence;
 use tako_protocol::types::{Empty, SessionId};
 
+use super::learning_run::record;
 use super::{MOST_CONCEPTS, MOST_FILES, prompt};
 use crate::daemon::Daemon;
-use crate::learner;
-use crate::learner::events::{Answer, Event, Outcome, What};
+use crate::learner::events::{Answer, Outcome, What};
 use crate::learning::{self, CoachPart};
 use crate::loops::record::TaskRun;
 use crate::loops::run::RunState;
@@ -192,17 +192,21 @@ fn of(run: &TaskRun) -> Option<&Pretest> {
     run.learns.as_ref()?.pretest.as_ref()
 }
 
-pub fn comes_first(run: &TaskRun) -> bool {
-    let has_answers = match of(run) {
-        Some(Pretest::Asked(asked)) => asked.open().is_none(),
+pub fn still_decides(run: &TaskRun) -> bool {
+    let is_settled = match of(run) {
+        Some(Pretest::Asked(asked)) => asked.open().is_none() || asked.is_skipped,
         Some(Pretest::NotReady) => true,
         Some(Pretest::Coming) | None => false,
     };
+    !is_settled && run.run.is_up_to(PRETEST)
+}
+
+pub fn comes_first(run: &TaskRun) -> bool {
     let is_going = matches!(
         run.run.state,
         RunState::Running | RunState::WaitsForYourPart
     );
-    is_going && !has_answers && run.run.is_up_to(PRETEST)
+    is_going && still_decides(run)
 }
 
 pub fn is_still_to_come(run: &TaskRun) -> bool {
@@ -288,22 +292,14 @@ pub fn is_asked(daemon: &Daemon, arm: &ArmId, asks: FromTheCoach) -> Result<(), 
         let name = prompt::name_of(ability);
         return Err(format!("Give one question with ability {name}."));
     }
-    let known = |name: &String| daemon.learner().known_name_of(name);
-    let concepts: Vec<String> = asks.concepts.iter().map(known).collect();
+    let topic = run.learns.as_ref().map(|own| &own.topic);
+    let topic = named_by_the_coach(daemon, topic.ok_or(NOT_ASKED_NOW)?, &asks);
+    let level = daemon.learner().level_of(&topic);
     let is_taken = daemon.change_run(&run.session, |run| {
         let is_coming = is_still_to_come(run);
         let own = run.learns.as_mut().filter(|_| is_coming)?;
-        if own.topic.concepts.is_empty() {
-            own.topic.concepts = concepts;
-            own.topic.concepts.truncate(MOST_CONCEPTS);
-        }
-        if own.topic.files.is_empty()
-            && let Some((repo, files)) =
-                files_that_show_it(&asks.questions, own.topic.repo.as_ref())
-        {
-            own.topic.repo = Some(repo);
-            own.topic.files = files;
-        }
+        own.topic = topic;
+        own.level = level;
         own.pretest = Some(Pretest::Asked(Asked {
             by: arm.clone(),
             questions: asks.questions,
@@ -316,6 +312,22 @@ pub fn is_asked(daemon: &Daemon, arm: &ArmId, asks: FromTheCoach) -> Result<(), 
     is_taken.flatten().ok_or(NOT_ASKED_NOW)?;
     learning::the_coach_rests(daemon, &run.session, CoachPart::AsksFirst);
     Ok(())
+}
+
+fn named_by_the_coach(daemon: &Daemon, topic: &Topic, asks: &FromTheCoach) -> Topic {
+    let mut topic = topic.clone();
+    if topic.concepts.is_empty() {
+        let known = |name: &String| daemon.learner().known_name_of(name);
+        let concepts = asks.concepts.iter().take(MOST_CONCEPTS);
+        topic.concepts = concepts.map(known).collect();
+    }
+    if topic.files.is_empty()
+        && let Some((repo, files)) = files_that_show_it(&asks.questions, topic.repo.as_ref())
+    {
+        topic.repo = Some(repo);
+        topic.files = files;
+    }
+    topic
 }
 
 fn files_that_show_it(
@@ -377,27 +389,6 @@ pub async fn answer(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
     }
     runner::goes_on_after_your_part(&daemon, &params.session).await?;
     Ok(Empty {})
-}
-
-fn record(daemon: &Arc<Daemon>, run: &TaskRun, what: What) {
-    let Some(own) = &run.learns else {
-        return;
-    };
-    let topic = &own.topic;
-    let event = Event {
-        concepts: topic.concepts.clone(),
-        ..Event::now(what)
-    };
-    let event = event
-        .about(topic.files.clone())
-        .in_task(&run.session, Some(run.task.clone()));
-    if let Err(error) = learner::record(daemon, topic.repo.as_ref(), event) {
-        tracing::warn!(%error, "can't save a pretest answer");
-    }
-}
-
-pub fn after_a_restart(daemon: &Daemon, run: &TaskRun) {
-    isnt_ready(daemon, run);
 }
 
 #[cfg(test)]

@@ -1,14 +1,13 @@
 use std::path::Path;
 
 use gpui::App;
-use tako_protocol::blank::Blank;
+use tako_protocol::blank::{Blank, lines_of_your_part};
 use tako_protocol::session::SessionInfo;
 use tako_protocol::task::Task;
 
 use super::folders::Place;
 use super::open_files::OpenFile;
 use super::view::EditorView;
-use crate::blank_card::place::lines_of_your_part;
 use crate::labels::blank as labels;
 use crate::parts::status_line::{StatusNote, StatusTone};
 

@@ -116,8 +116,11 @@ async fn read_repo(
     daemon: &Arc<Daemon>,
     target: &Target,
 ) -> Result<Option<(Worktree, Facts)>, RpcError> {
-    let worktree = read_worktree(daemon, target).await?;
     let saved = daemon.pull_requests().saved(&target.session);
+    if saved.exercises.contains(&target.worktree) {
+        return Ok(None);
+    }
+    let worktree = read_worktree(daemon, target).await?;
     let known = saved
         .repo(&target.worktree)
         .map_or_else(Known::default, |repo| Known {

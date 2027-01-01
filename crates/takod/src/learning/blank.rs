@@ -20,9 +20,9 @@ use crate::learner::events::{Answer, Event, Outcome, What};
 use crate::loops::record::{RunArm, TaskRun};
 use crate::loops::{changes, runner};
 use crate::params::field;
-use crate::{learner, tasks};
+use crate::{learner, learning_session, tasks};
 
-const NOT_OPEN: &str = "This part isn't yours to write now.";
+pub const NOT_OPEN: &str = "This part isn't yours to write now.";
 const NOT_CHANGED: &str = "You didn't change this part yet. Write it and save the file.";
 const ONE_IS_ENOUGH: &str = "The user got one part of this task already. Write this one yourself.";
 const NOT_ASKED_NOW: &str = "tako doesn't wait for this now. End your turn.";
@@ -34,9 +34,13 @@ pub struct Left {
     pub line: u32,
     pub name: String,
     pub decide: String,
+    pub own: Option<String>,
 }
 
 pub fn size_for_you(daemon: &Daemon, run: &TaskRun, repo: &RepoId, may_edit: bool) -> SkillDial {
+    if run.learns.is_some() {
+        return learning_session::size_for(daemon, run, may_edit);
+    }
     if !may_edit || !run.learning.leaves_a_part() {
         return SkillDial::None;
     }
@@ -55,6 +59,7 @@ pub fn part_for_you(
         SkillDial::None => None,
         SkillDial::Small => Some("one function or one test"),
         SkillDial::Medium => Some("two or three functions, or a test file"),
+        SkillDial::Large if run.learns.is_some() => Some("the whole part, except its tests"),
         SkillDial::Large => Some("one whole step of the plan, except its tests"),
     }
 }
@@ -64,6 +69,7 @@ pub fn may_leave_a_part(daemon: &Daemon, run: &TaskRun, arm: &RunArm) -> bool {
 }
 
 pub fn leave(daemon: &Arc<Daemon>, run: &TaskRun, arm: &RunArm, left: Left) -> Result<(), String> {
+    let writers_version = learning_session::has_its_own_version(run, arm, left.own)?;
     let stub = file_as_it_is(run, &arm.repo, &left.path)
         .ok_or_else(|| format!("This repo has no file {}.", left.path))?;
     let blank = Blank {
@@ -77,6 +83,7 @@ pub fn leave(daemon: &Arc<Daemon>, run: &TaskRun, arm: &RunArm, left: Left) -> R
         name: left.name,
         decide: left.decide,
         state: BlankState::New,
+        versions: None,
     };
     let is_there = changes::line_of(daemon, run, &blank.repo, &blank.path, blank.line)
         .is_some_and(|line| line.contains(blank.identifier()));
@@ -87,7 +94,7 @@ pub fn leave(daemon: &Arc<Daemon>, run: &TaskRun, arm: &RunArm, left: Left) -> R
     }
     let new = blank.clone();
     let left = tasks::change_blank(daemon, &run.session, &run.task, |own| {
-        if own.is_some() {
+        if own.as_ref().is_some_and(|own| !may_be_replaced(run, own)) {
             return Err(RpcError::invalid_request(ONE_IS_ENOUGH));
         }
         *own = Some(new);
@@ -97,9 +104,14 @@ pub fn leave(daemon: &Arc<Daemon>, run: &TaskRun, arm: &RunArm, left: Left) -> R
     daemon.change_run(&run.session, |run| {
         run.learning.stub = Some(stub);
         run.learning.a_part_is_yours = true;
+        learning_session::your_part_is_left(run, writers_version);
     });
     tokio::spawn(coach_reads(Arc::clone(daemon), run.clone(), blank));
     Ok(())
+}
+
+fn may_be_replaced(run: &TaskRun, blank: &Blank) -> bool {
+    run.learns.is_some() && blank.state == BlankState::Refused
 }
 
 async fn coach_reads(daemon: Arc<Daemon>, run: TaskRun, blank: Blank) {
@@ -145,13 +157,18 @@ fn in_state(
 
 pub fn is_read(daemon: &Arc<Daemon>, run: &TaskRun, checked: &Checked) -> Result<(), String> {
     coach::goes_from(daemon, &run.session, CoachPart::ReadsTheBlank);
-    if checked.is_right {
+    let is_learning = run.learns.is_some();
+    if checked.is_right || (is_learning && !learning_session::is_refused_once(daemon, run)) {
         return goes_from_new_to(daemon, run, BlankState::Open)
             .map(|_| ())
             .ok_or_else(|| NOT_ASKED_NOW.to_string());
     }
     let refused = goes_from_new_to(daemon, run, BlankState::Refused).ok_or(NOT_ASKED_NOW)?;
-    let text = coach_prompt::write_it_yourself(&refused, &checked.why);
+    let text = if is_learning {
+        learning_session::leave_another(&refused, &checked.why)
+    } else {
+        coach_prompt::write_it_yourself(&refused, &checked.why)
+    };
     let (daemon, session) = (Arc::clone(daemon), run.session.clone());
     tokio::spawn(async move {
         let arm = &refused.by.arm;
@@ -172,20 +189,24 @@ pub async fn answer(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
     let run = run
         .filter(|run| run.task == params.task)
         .ok_or_else(|| RpcError::not_found("task", &params.task.0))?;
+    if run.learns.is_some() {
+        learning_session::answer_your_part(&daemon, &run, params.reply).await?;
+        return Ok(Empty {});
+    }
     match params.reply {
         BlankReply::Done => is_done(&daemon, &run).await?,
         BlankReply::HandBack => is_handed_back(&daemon, &run).await?,
+        BlankReply::ChangeIt | BlankReply::CheckAgain | BlankReply::GoOn => {
+            return Err(RpcError::invalid_request(NOT_OPEN));
+        }
     }
     Ok(Empty {})
 }
 
 async fn is_done(daemon: &Arc<Daemon>, run: &TaskRun) -> Result<(), RpcError> {
-    let stub = run.learning.stub.as_ref();
     let done = tasks::change_blank(daemon, &run.session, &run.task, |blank| {
         let blank = in_state(blank, |state| *state == BlankState::Open)?;
-        if file_as_it_is(run, &blank.repo, &blank.path).as_ref() == stub {
-            return Err(RpcError::invalid_request(NOT_CHANGED));
-        }
+        is_changed(run, blank)?;
         blank.state = BlankState::Done { check: None };
         Ok(blank.clone())
     })?;
@@ -193,7 +214,31 @@ async fn is_done(daemon: &Arc<Daemon>, run: &TaskRun) -> Result<(), RpcError> {
     runner::goes_on_after_your_part(daemon, &run.session).await
 }
 
+pub fn is_changed(run: &TaskRun, blank: &Blank) -> Result<(), RpcError> {
+    let is_the_stub = file_as_it_is(run, &blank.repo, &blank.path) == run.learning.stub;
+    if is_the_stub {
+        Err(RpcError::invalid_request(NOT_CHANGED))
+    } else {
+        Ok(())
+    }
+}
+
 async fn is_handed_back(daemon: &Arc<Daemon>, run: &TaskRun) -> Result<(), RpcError> {
+    let blank = goes_back_to_the_writer(daemon, run).await?;
+    let skipped = What::Skipped {
+        question: Question::Blank,
+        debt: Some(debt_of(daemon, run, "blank")),
+        how: Some(HowSkipped::HandedBack),
+        seconds: None,
+    };
+    save(daemon, run, &blank, skipped);
+    Ok(())
+}
+
+pub async fn goes_back_to_the_writer(
+    daemon: &Arc<Daemon>,
+    run: &TaskRun,
+) -> Result<Blank, RpcError> {
     let changes_to = |from: BlankState, to: BlankState| {
         tasks::change_blank(daemon, &run.session, &run.task, |blank| {
             let blank = in_state(blank, |state| *state == from)?;
@@ -208,30 +253,29 @@ async fn is_handed_back(daemon: &Arc<Daemon>, run: &TaskRun) -> Result<(), RpcEr
         changes_to(BlankState::HandedBack, BlankState::Open).ok();
         return Err(error);
     }
-    let skipped = What::Skipped {
-        question: Question::Blank,
-        debt: Some(debt_of(daemon, run, "blank")),
-        how: Some(HowSkipped::HandedBack),
-        seconds: None,
-    };
-    save(daemon, run, &blank, skipped);
-    Ok(())
+    Ok(blank)
 }
 
-async fn coach_checks(daemon: Arc<Daemon>, run: TaskRun, blank: Blank) {
+pub async fn coach_checks(daemon: Arc<Daemon>, run: TaskRun, blank: Blank) {
     let prompt = |diffs: &[String]| coach_prompt::check_the_part(&blank, diffs);
     let part = CoachPart::ChecksYourPart;
     let tells = async {
         if let Err(error) = coach::tell(&daemon, &run, part, Ability::Understanding, prompt).await {
             tracing::warn!(error = error.message, "the Coach can't check your part");
-            coach::goes_from(&daemon, &run.session, part);
+            isnt_checked(&daemon, &run);
         }
     };
     let gives_up = async {
         tokio::time::sleep(daemon.config().coach.for_a_verdict).await;
-        coach::goes_from(&daemon, &run.session, part);
+        isnt_checked(&daemon, &run);
     };
     tokio::join!(tells, gives_up);
+}
+
+pub fn isnt_checked(daemon: &Daemon, run: &TaskRun) {
+    if learning_session::isnt_checked(daemon, run) {
+        coach::goes_from(daemon, &run.session, CoachPart::ChecksYourPart);
+    }
 }
 
 pub fn is_checked(daemon: &Arc<Daemon>, run: &TaskRun, checked: Checked) -> Result<(), String> {
@@ -247,11 +291,17 @@ pub fn is_checked(daemon: &Arc<Daemon>, run: &TaskRun, checked: Checked) -> Resu
     let shown = tasks::change_blank(daemon, &run.session, &run.task, |blank| {
         let waits = |state: &BlankState| *state == BlankState::Done { check: None };
         let blank = in_state(blank, waits)?;
-        blank.state = BlankState::Done { check: Some(check) };
+        blank.state = BlankState::Done {
+            check: Some(check.clone()),
+        };
         Ok(blank.clone())
     });
     let blank = shown.map_err(|_| NOT_ASKED_NOW)?;
     coach::goes_from(daemon, &run.session, CoachPart::ChecksYourPart);
+    if run.learns.is_some() {
+        learning_session::your_part_is_checked(daemon, run, &check);
+        return Ok(());
+    }
     let outcome = if checked.is_right {
         Outcome::Right
     } else {

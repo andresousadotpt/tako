@@ -100,7 +100,7 @@ impl Task {
     pub fn hides(&self, arm: &ArmId) -> bool {
         let learning = self.learning.as_ref();
         let of_a_guess = self.guess_to_wait_for();
-        learning.is_some_and(|learning| learning.guess_comes_first)
+        learning.is_some_and(|learning| learning.hidden_arms.contains(arm))
             || of_a_guess.is_some_and(|guess| !guess.arms_before.contains(arm))
     }
 }

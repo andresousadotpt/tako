@@ -1,5 +1,4 @@
 pub mod in_thread;
-pub mod place;
 
 use std::collections::HashMap;
 use std::path::PathBuf;

@@ -14,7 +14,7 @@ pub fn is_in_the_thread(blank: &Blank) -> bool {
     match &blank.state {
         BlankState::Open | BlankState::HandedBack => true,
         BlankState::Done { check } => check.is_some(),
-        BlankState::New | BlankState::Refused => false,
+        BlankState::New | BlankState::Refused | BlankState::NotChecked => false,
     }
 }
 
@@ -49,9 +49,11 @@ pub fn how_it_ended(blank: &Blank, link: Option<AnyElement>, cx: &App) -> Option
             };
             (check.is_right, text, link)
         }
-        BlankState::New | BlankState::Refused | BlankState::Open | BlankState::Done { .. } => {
-            return None;
-        }
+        BlankState::New
+        | BlankState::Refused
+        | BlankState::Open
+        | BlankState::NotChecked
+        | BlankState::Done { .. } => return None,
     };
     let row = ended(
         Ended {

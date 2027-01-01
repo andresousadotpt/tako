@@ -1,3 +1,5 @@
+mod place;
+
 use serde::{Deserialize, Serialize};
 
 use crate::client::{CallError, Client};
@@ -6,6 +8,8 @@ use crate::method;
 use crate::storage::RepoId;
 use crate::task::{Author, Task, TaskId};
 use crate::types::{Empty, SessionId};
+
+pub use place::lines_of_your_part;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Blank {
@@ -16,6 +20,15 @@ pub struct Blank {
     pub name: String,
     pub decide: String,
     pub state: BlankState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub versions: Option<Versions>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Versions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yours: Option<String>,
+    pub writers: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +38,7 @@ pub enum BlankState {
     Refused,
     Open,
     Done { check: Option<BlankCheck> },
+    NotChecked,
     HandedBack,
 }
 
@@ -40,6 +54,9 @@ pub struct BlankCheck {
 pub enum BlankReply {
     Done,
     HandBack,
+    ChangeIt,
+    CheckAgain,
+    GoOn,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

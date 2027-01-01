@@ -21,7 +21,7 @@ use crate::arm_file_methods::read_definitions;
 use crate::daemon::Daemon;
 use crate::definitions::Places;
 use crate::definitions::loop_file::Loop;
-use crate::learning_session::LearningRun;
+use crate::learning_session::{self, LearningRun};
 use crate::session_methods::identify_folders_of;
 use crate::{arm_methods, tasks};
 
@@ -165,8 +165,9 @@ async fn run_another(
     };
     let learn = run.learns.as_ref().filter(|_| teaches_you(&picked));
     let learn = learn.map(LearningRun::picked_again);
-    let learns = learns(learn, &picked, &run.prompt, &folders)?;
+    let learns = learns(daemon, learn, &picked, &run.prompt, &folders)?;
     let new_run = beginning.run(task.clone(), run.prompt, run.places, learns);
+    learning_session::stays_out_of_pull_requests(daemon, &new_run);
     tasks::set_plan(daemon, session, task, new_plan)?;
     daemon.runs().put(new_run, &daemon.secret_values());
     let old_arms = run.arms.into_iter().map(|arm| arm.arm).collect::<Vec<_>>();

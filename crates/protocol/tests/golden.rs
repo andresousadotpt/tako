@@ -27,7 +27,7 @@ use tako_protocol::arm_file::{
 };
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
-use tako_protocol::blank::{Blank, BlankCheck, BlankReply, BlankState, TaskBlankParams};
+use tako_protocol::blank::{Blank, BlankCheck, BlankReply, BlankState, TaskBlankParams, Versions};
 use tako_protocol::business_knowledge::{
     KeepRuleParams, KeepRuleResult, KeptRules, KeptRulesParams, RuleInAPromptParams,
     RuleInAPromptResult, RuleToKeep,
@@ -95,9 +95,9 @@ use tako_protocol::learner::{
     WhereItShowsUp, WhyItMoved, WhyNotChecked, WorkedOn,
 };
 use tako_protocol::learning_session::{
-    Learn, LearningDismissParams, LearningSession, LearningSuggestParams, LearningSuggestResult,
-    Pretest, PretestAnswer, PretestReply, ShownAt, Suggestion, TaskPretestParams, Topic,
-    WhySuggested, YouSaid,
+    Form, Learn, LearningDismissParams, LearningSession, LearningSuggestParams,
+    LearningSuggestResult, Pretest, PretestAnswer, PretestReply, ShownAt, Suggestion,
+    TaskPretestParams, Topic, WhySuggested, YouSaid,
 };
 use tako_protocol::loop_change::{
     EntryLines, LoopChange, LoopChangeParams, LoopEdit, LoopReadParams, LoopText,
@@ -4794,8 +4794,10 @@ fn shows_the_pretest(pretest: Pretest) -> String {
     task.learning = Some(LearningSession {
         topic: topic_to_learn(),
         minutes: 25,
-        guess_comes_first: matches!(pretest, Pretest::Coming | Pretest::Asks { .. }),
+        hidden_arms: vec![ArmId("researcher-1".to_string())],
         pretest: Some(pretest),
+        form: Some(Form::TryFirst),
+        has_no_part_for_you: false,
     });
     let session = task.session.clone();
     notification(method::TASK_CHANGED, value(TaskChanged { session, task }))
@@ -4884,6 +4886,18 @@ fn pretest_messages() -> Vec<(&'static str, String)> {
     ]
 }
 
+fn has_both(state: &BlankState) -> bool {
+    *state == BlankState::NotChecked
+}
+
+fn both_versions() -> Versions {
+    Versions {
+        yours: Some("function giveUp(error, tries) {\n  return tries > 2\n}".to_string()),
+        writers: "function giveUp(error, tries) {\n  return error.final || tries > 2\n}"
+            .to_string(),
+    }
+}
+
 fn blank_messages() -> Vec<(&'static str, String)> {
     let repo = RepoId("github.com/example/sync-service".to_string());
     let reply = |reply: BlankReply| {
@@ -4911,6 +4925,7 @@ fn blank_messages() -> Vec<(&'static str, String)> {
             line: 46,
             name: "giveUp(error, tries)".to_string(),
             decide: "When does the client stop trying? You decide.".to_string(),
+            versions: has_both(&state).then(both_versions),
             state,
         });
         let session = task.session.clone();
@@ -4928,7 +4943,17 @@ fn blank_messages() -> Vec<(&'static str, String)> {
     vec![
         ("task-blank-done-request", reply(BlankReply::Done)),
         ("task-blank-hand-back-request", reply(BlankReply::HandBack)),
+        ("task-blank-change-it-request", reply(BlankReply::ChangeIt)),
+        (
+            "task-blank-check-again-request",
+            reply(BlankReply::CheckAgain),
+        ),
+        ("task-blank-go-on-request", reply(BlankReply::GoOn)),
         ("task-blank-result", result(Empty {})),
+        (
+            "task-changed-blank-not-checked",
+            shown(BlankState::NotChecked),
+        ),
         ("task-changed-blank-new", shown(BlankState::New)),
         ("task-changed-blank-refused", shown(BlankState::Refused)),
         ("task-changed-blank-open", shown(BlankState::Open)),

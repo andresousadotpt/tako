@@ -76,9 +76,9 @@ The Researcher reads code and web pages, so one arm covers a repo and a topic wi
     - **They run only in a learning session.** In any other task, the runner passes through them.
     - **Your files keep working:** a stage with such a name and arms of its own works as before, also for an arm that joins it.
 - **A loop can't have a branch,** so it can't pick a form by your level. It doesn't need one: `takod` adds the form to the Writer's prompt, as it does with the size of a blank.
-- **The learning intent never leaves a blank.** `takod` counts it as work that changes no files, even with `learning: full`.
+- **Outside a learning session, the learning intent never leaves a blank.** `takod` counts it as work that changes no files, even with `learning: full`.
 - **The explain back needs a high-stakes diff,** and the retro needs a closed compare.
-- **A skipped question, a blank you hand back, and a check that comes too late** always make learning debt.
+- **A skipped explain back, and one that's checked too late,** always make learning debt. A skipped pretest and a blank you hand back don't, since steps 3 and 4 of the plan.
 - **`/learning` with no words is an error.** It opens the pick instead.
 
 The new stages wait in the state the runner has for blanks, `waits_for_your_part`. So a restart works as it does for a blank today. The words don't fit yet: the sidebar says "1 part is yours to write" in that state. Each stage needs its own.
@@ -148,11 +148,22 @@ Your level in the topic before the pretest picks the form. For several files, it
 | 4–5   | You write it   | Leaves a stub of the whole part, and says nothing on how             | Write it all. The Coach reviews the code |
 
 - **The pretest can move the form by one,** for this session only. All right and none guessed: the next form. None right: the form before. This doesn't change your level.
-- **The size** of the blank is small in the first form, your [skill dial](0021-learner-model.md#the-skill-dial) in the second (small at least), and large in the third. Today the dial gives no blank at levels 0, 4, and 5, so `takod` needs a size per form.
-- **The Writer's own version** goes in a new field of `blank_leave`. `takod` keeps it in the run's file. Until you press **Done**, the app doesn't get it, and the Writer's thread is hidden.
-- **The Coach refuses the blank?** The Writer leaves another, once. Refused again, it opens as it is. Today a task has one blank at most, and the Writer writes a refused one itself.
-- **Hand it back** shows the Writer's version, or lets the Writer write it. Your next blank gets smaller, as today. It makes no debt.
-- **The Coach only reads your code,** as today. You can run it yourself.
+- **A skipped pretest** doesn't move the form, and neither does one that wasn't ready.
+- **The size** of the blank is small in the first form, your [skill dial](0021-learner-model.md#the-skill-dial) in the second (small at least), and large in the third. For several files, the smallest dial counts.
+- **The Writer's own version** goes in the field `own` of `blank_leave`. Only the second form has it, and there it's required. `takod` keeps it in the run's file. Until you press **Done** or hand the blank back, the app doesn't get it, and the Writer's thread is hidden.
+- **The Coach refuses the blank?** The Writer writes that code and leaves another part, once. Refused again, the blank opens as it is.
+- **The Coach only reads your code,** as in any task. In the second form, it also gets the Writer's version. You can run the code yourself.
+
+**After Done, the loop waits for you.** In any other task, it goes on at once. Here you first see what the Coach says, and in the second form both versions side by side. `takod` cuts yours out of the file: from the line with its name, to where the indentation ends. Then you pick:
+
+| What you see                                 | What you can do                                                                  |
+| -------------------------------------------- | -------------------------------------------------------------------------------- |
+| The Coach's answer                           | **Change it**, or **Go on**                                                      |
+| Not checked. It counts for nothing           | **Try again**, or **Go on**                                                      |
+| The Writer's version of what you handed back | **Go on**. With no version, the Writer writes it, and the loop goes on by itself |
+| The Writer left no part for you              | **Go on**                                                                        |
+
+**It counts once:** right on the first check, close when it's right after a change, and wrong when you go on with a gap. A blank you hand back makes your next one smaller, and no debt.
 
 **Where the code goes:**
 
@@ -162,7 +173,7 @@ Your level in the topic before the pretest picks the form. For several files, it
 | A plain folder | Your folder             | Make new files only                                                 |
 | No folder      | The scratch folder      | Make new files                                                      |
 
-A learning session never writes a `shipped` event, and offers no **Open PR**. Otherwise, an exercise would enter your black box ledger.
+A learning session never writes a `shipped` event, and offers no **Open PR**. Otherwise, an exercise would enter your black box ledger. Only opening a pull request writes that event, so `takod` keeps the worktrees of a learning session out of the session's pull request draft. Their paths are in `exercises`, in `pull-requests.yaml`.
 
 ### Explain it back
 
@@ -255,18 +266,18 @@ A skip with no files and no concepts, like a question in the Explore loop, clear
 
 ### Parts
 
-| Part                                 | Where                                | Job                                                |
-| ------------------------------------ | ------------------------------------ | -------------------------------------------------- |
-| `learning.yaml`                      | `crates/takod/loops/`                | The loop                                           |
-| `pick`, `learning_run`               | `crates/takod/src/learning_session/` | The rows, and what the session is about            |
-| `to_learn`, `unclear`                | `crates/takod/src/learner/`          | What the log says you could learn, and the pointer |
-| `form`, `pretest`, `prompt`          | `crates/takod/src/learning_session/` | Level to form, the questions, and the arms' words  |
-| `time`, `due`                        | `crates/takod/src/learning_session/` | The time used, and the items                       |
-| `run`, `runner`, `shown`             | `crates/takod/src/loops/`            | Stages that wait for you                           |
-| `learner/clear`                      | `crates/takod/src/`                  | Write `cleared`, shared with the Progress page     |
-| `blank`, `explain`, `retro`, `coach` | `crates/takod/src/learning/`         | What this session changes in each gate             |
-| `learning_session`                   | `crates/protocol/src/`               | The messages                                       |
-| `learning_session`                   | `crates/app/src/`                    | The pick, the time, the pretest, and both versions |
+| Part                                     | Where                                | Job                                                                           |
+| ---------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------- |
+| `learning.yaml`                          | `crates/takod/loops/`                | The loop                                                                      |
+| `pick`, `learning_run`                   | `crates/takod/src/learning_session/` | The rows, and what the session is about                                       |
+| `to_learn`, `unclear`                    | `crates/takod/src/learner/`          | What the log says you could learn, and the pointer                            |
+| `form`, `pretest`, `your_part`, `prompt` | `crates/takod/src/learning_session/` | Level to form, the questions, what you do with your part, and the arms' words |
+| `time`, `due`                            | `crates/takod/src/learning_session/` | The time used, and the items                                                  |
+| `run`, `runner`, `shown`                 | `crates/takod/src/loops/`            | Stages that wait for you                                                      |
+| `learner/clear`                          | `crates/takod/src/`                  | Write `cleared`, shared with the Progress page                                |
+| `blank`, `explain`, `retro`, `coach`     | `crates/takod/src/learning/`         | What this session changes in each gate                                        |
+| `learning_session`                       | `crates/protocol/src/`               | The messages                                                                  |
+| `learning_session`                       | `crates/app/src/`                    | The pick, the time, the pretest, and both versions                            |
 
 The app uses the parts it has for the rest: `stage_strip`, `blank_card`, `explain_card`, `retro_card`, and the cards of `practice_page`.
 
@@ -282,21 +293,21 @@ The app uses the parts it has for the rest: `stage_strip`, `blank_card`, `explai
 | `task.due`         | The due items are done, or you skip the rest                                                    |
 | `task.changed`     | Carries the topic, the pretest, the form, the time, the due items, and both versions of a blank |
 
-`task.blank`, `task.explain`, `task.retro`, and `practice.answer` stay as they are. The Coach gets one new tool, `pretest_ask`: `concepts`, `look_for`, and 2 or 3 questions. Each has its `text`, its `ability`, 3 `choices`, the number of the `right` one, the `answer` in one sentence, and its source: `path` and `line`, or `url`. It sees the tool only in the pretest.
+`task.blank` takes three more answers, and only in a learning session: **Change it**, **Try again**, and **Go on**. `task.explain`, `task.retro`, and `practice.answer` stay as they are. The Coach gets one new tool, `pretest_ask`: `concepts`, `look_for`, and 2 or 3 questions. Each has its `text`, its `ability`, 3 `choices`, the number of the `right` one, the `answer` in one sentence, and its source: `path` and `line`, or `url`. It sees the tool only in the pretest.
 
 ### Errors
 
-| What happens                                        | What you get                                                        |
-| --------------------------------------------------- | ------------------------------------------------------------------- |
-| No row in the pick                                  | Only the field to name a topic                                      |
-| The Researcher finds no source                      | It says so with `result_set`. The loop stops, and you name another  |
-| The Coach is late, off, or fails before the pretest | No pretest. Your level picks the form                               |
-| The Writer leaves no blank                          | A line says so. The loop goes on to explain back                    |
-| The Coach can't check your part or your sentence    | "Not checked". It counts for nothing, clears nothing, makes no debt |
-| A due item's file is gone or changed                | It's left out                                                       |
-| The note can't be saved                             | Your line stays in the field, with **Try again**                    |
-| `unclear.json` can't be read                        | No row for it. The next close writes a new file                     |
-| No agent is ready                                   | The session can't start, as with any loop                           |
+| What happens                                        | What you get                                                                              |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| No row in the pick                                  | Only the field to name a topic                                                            |
+| The Researcher finds no source                      | It says so with `result_set`. The loop stops, and you name another                        |
+| The Coach is late, off, or fails before the pretest | No pretest. Your level picks the form                                                     |
+| The Writer leaves no blank                          | A line says so. You go on to explain back                                                 |
+| The Coach can't check your part or your sentence    | "Not checked", also after a restart. It counts for nothing, clears nothing, makes no debt |
+| A due item's file is gone or changed                | It's left out                                                                             |
+| The note can't be saved                             | Your line stays in the field, with **Try again**                                          |
+| `unclear.json` can't be read                        | No row for it. The next close writes a new file                                           |
+| No agent is ready                                   | The session can't start, as with any loop                                                 |
 
 ### Drawings
 
@@ -352,7 +363,7 @@ Steps 1 to 5 change no screen.
 1. **No folder:** events and items with no repo go to their own files. `debt` is optional in `skipped`, as in [TDD 0026](0026-flash-rounds.md#friction). A note gets no scratch folder as its repo. Done.
 2. **The pick:** `learning.suggest` and `learning.dismiss`. Done.
 3. **The topic in `arm.start`, a stage that waits,** and the pretest. The loop files take the four names of ADR 0024. Done.
-4. **The three forms:** a size per form, the Writer's version, and no `shipped` event.
+4. **The three forms:** a size per form, the Writer's version, and no `shipped` event. Done.
 5. **The end:** explain back, **Too hard** items back to normal, `learner::clear`, `unclear.json`, and the time.
 6. **The drawings:** screens 269 and 270. Done.
 7. **The app:** the pick, then each step. `learning.yaml` ships at the end of this step, and Auto takes it for the learning intent. Before that, only tests run the loop.

@@ -34,6 +34,8 @@ pub struct Saved {
     pub check: Option<SavedCheck>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_other_work: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exercises: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -344,6 +346,7 @@ mod tests {
                 order_reason: Some("web first".to_string()),
             }),
             has_other_work: true,
+            exercises: vec!["/w/lesson".into()],
         };
         let repo = saved.repo_mut(Path::new("/w/api"));
         repo.title = Some("true".to_string());

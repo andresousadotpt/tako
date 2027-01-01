@@ -120,6 +120,10 @@ fn texts_of_the_blank(blank: &mut Blank) -> Vec<&mut String> {
         texts.push(&mut check.why);
         texts.extend(check.at.as_mut().map(|line| &mut line.path));
     }
+    if let Some(versions) = &mut blank.versions {
+        texts.push(&mut versions.writers);
+        texts.extend(&mut versions.yours);
+    }
     texts
 }
 

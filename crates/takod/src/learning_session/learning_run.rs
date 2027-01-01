@@ -1,10 +1,17 @@
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use tako_protocol::RpcError;
 use tako_protocol::learning_session::{Learn, LearningSession, MINUTES, Topic, WhySuggested};
 use tako_protocol::storage::RepoId;
 
+use super::form;
 use super::pretest::{self, Pretest};
+use super::your_part::{self, YourPart};
 use super::{MOST_CONCEPTS, MOST_FILES};
+use crate::daemon::Daemon;
+use crate::learner;
+use crate::learner::events::{Event, What};
 use crate::loops::record::TaskRun;
 
 const NO_TOPIC: &str = "Name what you want to learn.";
@@ -17,6 +24,10 @@ pub struct LearningRun {
     pub minutes: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pretest: Option<Pretest>,
+    #[serde(default)]
+    pub level: u8,
+    #[serde(default)]
+    pub your_part: YourPart,
 }
 
 impl LearningRun {
@@ -26,6 +37,8 @@ impl LearningRun {
             why: learn.why,
             minutes: learn.minutes,
             pretest: None,
+            level: 0,
+            your_part: YourPart::default(),
         }
     }
 
@@ -41,17 +54,21 @@ impl LearningRun {
         let (repo, files) = named.unzip();
         let mut files = files.unwrap_or_default();
         files.truncate(MOST_FILES);
-        LearningRun {
-            topic: Topic {
-                name: name.to_string(),
-                repo,
-                files,
-                concepts: Vec::new(),
-            },
+        let topic = Topic {
+            name: name.to_string(),
+            repo,
+            files,
+            concepts: Vec::new(),
+        };
+        LearningRun::of_the_pick(Learn {
+            topic,
             why: None,
             minutes: MINUTES[0],
-            pretest: None,
-        }
+        })
+    }
+
+    pub fn at_level(self, level: u8) -> LearningRun {
+        LearningRun { level, ..self }
     }
 
     pub fn texts(&mut self) -> Vec<&mut String> {
@@ -64,6 +81,7 @@ impl LearningRun {
         let mut texts = vec![name];
         texts.extend(files.iter_mut().chain(concepts));
         texts.extend(self.pretest.iter_mut().flat_map(Pretest::texts));
+        texts.extend(&mut self.your_part.writers_version);
         texts
     }
 }
@@ -94,7 +112,26 @@ pub fn shown(run: &TaskRun) -> Option<LearningSession> {
     Some(LearningSession {
         topic: own.topic.clone(),
         minutes: own.minutes,
-        guess_comes_first: pretest::comes_first(run),
+        hidden_arms: your_part::hidden_arms(run),
         pretest: pretest::shown(run),
+        form: form::of(run),
+        has_no_part_for_you: your_part::says_there_is_none(run),
     })
+}
+
+pub fn record(daemon: &Arc<Daemon>, run: &TaskRun, what: What) {
+    let Some(own) = &run.learns else {
+        return;
+    };
+    let topic = &own.topic;
+    let event = Event {
+        concepts: topic.concepts.clone(),
+        ..Event::now(what)
+    };
+    let event = event
+        .about(topic.files.clone())
+        .in_task(&run.session, Some(run.task.clone()));
+    if let Err(error) = learner::record(daemon, topic.repo.as_ref(), event) {
+        tracing::warn!(%error, "can't save an answer of a learning session");
+    }
 }

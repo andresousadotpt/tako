@@ -69,6 +69,7 @@ The user wrote this part. Read it in the file, and check their decision.
 - `why` is one short sentence. When it's right, say what the decision gives. When it isn't, name the one biggest gap, not the fix.
 - `at` is the line that proves it.
 - Don't change a file.";
+const THE_WRITERS_VERSION: &str = "# The Writer's version\n\nThe user now sees it next to theirs. Theirs can be different and right. In `why`, say what matters between the two.";
 const NO_ANSWER: &str = "The user said: I don't know. Leave `guess` empty.";
 
 pub fn give_choices(question: &str) -> String {
@@ -170,6 +171,10 @@ fn about_the_part(what_to_do: &str, blank: &Blank, diffs: &[String]) -> String {
         format!("# The part\n\n`{name}` in `{path}`"),
         format!("# What the user decides\n\n{decide}"),
     ];
+    parts.extend(blank.versions.as_ref().map(|versions| {
+        let writers = &versions.writers;
+        format!("{THE_WRITERS_VERSION}\n\n```\n{writers}\n```")
+    }));
     parts.extend(what_changed(diffs));
     parts.join("\n\n")
 }

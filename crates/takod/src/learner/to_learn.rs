@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashSet};
 
-use tako_protocol::learner::{Ability, AbilityShare, Share};
+use tako_protocol::learner::{Ability, AbilityShare, Share, SkillDial};
 use tako_protocol::learning_session::Topic;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
@@ -10,7 +10,7 @@ use time::{Duration, OffsetDateTime};
 use super::concepts::{Concepts, Key};
 use super::debt::{SessionsMadeAt, still_there};
 use super::events::{Happened, OneTask, What};
-use super::{KNOWN_FROM, Learner, Standing, about, results};
+use super::{KNOWN_FROM, Learner, Standing, Together, about, results};
 
 const JUST_NOW: Duration = Duration::days(7);
 
@@ -76,20 +76,47 @@ impl Learner {
     }
 
     pub fn weakest_ability(&self, topic: &Topic) -> Option<Ability> {
+        self.each_part_of(topic, |parts| {
+            let mut together: Vec<&Happened> = parts.iter().flatten().copied().collect();
+            together.sort_by_key(|happened| happened.at);
+            weakest_of(&together).map(|own| own.ability)
+        })
+    }
+
+    pub fn level_of(&self, topic: &Topic) -> u8 {
+        self.each_part_of(topic, |parts| {
+            let standings = parts.iter().map(|events| Standing::of(events));
+            Together(standings.collect()).level()
+        })
+    }
+
+    pub fn size_for(&self, topic: &Topic) -> SkillDial {
+        self.each_part_of(topic, |parts| {
+            let dials = parts
+                .iter()
+                .map(|events| results::skill_dial(Standing::of(events).level, events));
+            let set = dials.filter(|dial| *dial != SkillDial::None);
+            set.min().unwrap_or(SkillDial::None)
+        })
+    }
+
+    fn each_part_of<T>(&self, topic: &Topic, read: impl FnOnce(&[Vec<&Happened>]) -> T) -> T {
         let known = Concepts::read_or_none(&self.home);
         let mut logs = self.logs();
-        let events = match &topic.repo {
+        let mut parts: Vec<Vec<&Happened>> = match &topic.repo {
             Some(repo) if !topic.files.is_empty() => {
-                let files: Vec<&str> = topic.files.iter().map(String::as_str).collect();
-                logs.of_repo(repo).of_files(&files)
+                let log = logs.of_repo(repo);
+                topic.files.iter().map(|file| log.of_file(file)).collect()
             }
             _ => {
                 let concepts = topic.concepts.iter();
-                let keys = concepts.flat_map(|name| known.keys_of(name)).collect();
-                about(&logs, &keys)
+                concepts
+                    .map(|name| about(&logs, &known.keys_of(name)))
+                    .collect()
             }
         };
-        weakest_of(&events).map(|own| own.ability)
+        parts.retain(|events| !events.is_empty());
+        read(&parts)
     }
 
     pub fn known_name_of(&self, concept: &str) -> String {

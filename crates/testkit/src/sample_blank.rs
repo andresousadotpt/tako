@@ -17,6 +17,7 @@ pub fn sample_blank() -> Blank {
         name: "giveUp(error, tries)".to_string(),
         decide: "When does the client stop trying? You decide.".to_string(),
         state: BlankState::Open,
+        versions: None,
     }
 }
 

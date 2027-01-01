@@ -35,12 +35,15 @@ pub fn place_in_no_telling_order(text: &str) -> [u8; 32] {
 
 pub fn without_them(daemon: &Daemon, arm: &ArmId, mut update: Value) -> Option<Value> {
     let writes_the_pretest = |run: &TaskRun| learning_session::is_kept_from_you(run, arm);
+    let keeps_its_version = |run: &TaskRun| learning_session::keeps_its_version(run, arm);
     let is_the_pretest = daemon.runs().session_where(writes_the_pretest).is_some();
-    if !is_the_pretest && !holds_them(daemon, arm) {
+    let says_nothing = is_the_pretest || holds_them(daemon, arm);
+    if !says_nothing && daemon.runs().session_where(keeps_its_version).is_none() {
         return Some(update);
     }
     match update["sessionUpdate"].as_str() {
-        Some("agent_message_chunk" | "agent_thought_chunk" | "plan") => None,
+        Some("agent_message_chunk" | "plan") if says_nothing => None,
+        Some("agent_thought_chunk") => None,
         Some("tool_call" | "tool_call_update") => {
             if let Some(fields) = update.as_object_mut() {
                 for name in SAYS_WHAT_IT_WRITES {

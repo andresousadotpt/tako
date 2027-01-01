@@ -348,6 +348,7 @@ mod tests {
     use time::macros::datetime;
 
     use tako_protocol::learner::{Ability, Question};
+    use tako_protocol::learning_session::Topic;
 
     use super::events::{Answer, Outcome};
     use super::test_events::{Story, sure};
@@ -513,6 +514,24 @@ mod tests {
         fs::write(log, "").unwrap();
         assert!(setup.learner.read_again());
         assert!(!setup.knows(Some("src/a.ts"), START));
+    }
+
+    #[test]
+    fn your_level_in_a_topic_is_the_average_of_its_files_that_you_touched() {
+        let setup = Setup::with(&[known("src/a.ts", 5), known("src/b.ts", 2)]);
+        let level = |files: &[&str]| {
+            let topic = Topic {
+                name: "Retries".to_string(),
+                repo: Some(repo()),
+                files: files.iter().map(ToString::to_string).collect(),
+                concepts: Vec::new(),
+            };
+            setup.learner.level_of(&topic)
+        };
+        assert_eq!(level(&["src/a.ts", "src/b.ts", "src/new.ts"]), 3);
+        assert_eq!(level(&["src/b.ts"]), 2);
+        assert_eq!(level(&["src/new.ts"]), 0);
+        assert_eq!(level(&[]), 0);
     }
 
     #[test]

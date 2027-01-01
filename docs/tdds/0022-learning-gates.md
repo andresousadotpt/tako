@@ -141,6 +141,8 @@ The Writer leaves code for you, as big as your [skill dial](0021-learner-model.m
 5. **Done:** the loop goes on at once. The Coach checks your decision on the way, and the thread shows what it says. If the file didn't change, the card asks you to write it and save.
 6. **Hand it back:** the Writer writes it, and it goes to learning debt.
 
+In a [learning session](0028-learning-session.md#learn-by-doing), your level sets the size, the loop waits until you go on, and a blank you hand back makes no debt.
+
 **Open PR** waits while a blank is open. A line in the thread says so, and a click on it shows the card. The blank is still yours after a restart.
 
 **Where it ends.** The card, and the rule for ⌃Space, find the function by its name, near the line the Writer gave. It ends where the indentation does. A language server isn't needed.
@@ -370,7 +372,7 @@ All on tako's MCP server. An arm sees only the ones for its part. None asks for 
 | `guess_judge`  | Coach                                                  | `guess` and `result` parts, `why`, `follow_up`, `pins`                                     |
 | `answer_check` | Coach                                                  | `right`, `why` (what makes it safe, or the gap), and `at`: the file and line that prove it |
 | `evidence_add` | An arm before Compare, in a loop with the debug intent | `verdict` (`supports`, `against`, `cause`), `text`, `code`, `source`                       |
-| `blank_leave`  | Writer                                                 | `file`, `line`, `name`, `decide`                                                           |
+| `blank_leave`  | Writer                                                 | `file`, `line`, `name`, `decide`, and in a learning session maybe `own`                    |
 | `pretest_ask`  | Coach, in a learning session                           | See [TDD 0028](0028-learning-session.md#messages)                                          |
 | `concept_tag`  | Scribe                                                 | See [TDD 0021](0021-learner-model.md#concepts-and-bridges)                                 |
 | `item_add`     | Scribe                                                 | `about` (the number of the line), `is_shown_in_the_source`, and the fields of an item      |

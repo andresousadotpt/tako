@@ -216,9 +216,8 @@ pub fn ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) -> bool {
         CoachPart::AsksWhy => explain::asks_no_more(daemon, &run),
         CoachPart::ChecksWhy => explain::gave_no_answer(daemon, &run),
         CoachPart::ReadsTheBlank => blank::opens(daemon, &run),
-        CoachPart::ChecksYourPart => {
-            goes_from(daemon, &run.session, CoachPart::ChecksYourPart);
-        }
+        CoachPart::ChecksYourPart if daemon.is_stopping() => {}
+        CoachPart::ChecksYourPart => blank::isnt_checked(daemon, &run),
         CoachPart::AsksFirst if daemon.is_stopping() => {}
         CoachPart::AsksFirst => learning_session::isnt_ready(daemon, &run),
         CoachPart::Rests => {}
