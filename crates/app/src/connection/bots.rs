@@ -7,7 +7,11 @@ use tako_protocol::bot::{
 use tako_protocol::types::Empty;
 use tako_protocol::types::SessionId;
 
-use tako_protocol::bot::setup::{BotAddParams, BotAdded, ChangeFactParams, ForgetFactParams};
+use tako_protocol::bot::setup::{
+    BotAddParams, BotAdded, BotSaveParams, BotSaved, BotSetFaceParams, ChangeFactParams,
+    ForgetFactParams,
+};
+use tako_protocol::mcp_server::McpServerList;
 
 use super::Connection;
 
@@ -24,6 +28,34 @@ impl Connection {
 
     pub fn add_bot(&self, bot: BotAddParams, cx: &mut Context<Connection>) -> Answer<BotAdded> {
         self.call(cx, move |takod| takod.add_bot(&bot))
+    }
+
+    pub fn save_bot(
+        &self,
+        change: BotSaveParams,
+        cx: &mut Context<Connection>,
+    ) -> Answer<BotSaved> {
+        self.call(cx, move |takod| takod.save_bot(&change))
+    }
+
+    pub fn set_bot_face(
+        &self,
+        face: BotSetFaceParams,
+        cx: &mut Context<Connection>,
+    ) -> Answer<BotSaved> {
+        self.call(cx, move |takod| takod.set_bot_face(&face))
+    }
+
+    pub fn delete_bot(&self, bot: BotId, cx: &mut Context<Connection>) -> Answer<Empty> {
+        self.call(cx, move |takod| takod.delete_bot(&bot))
+    }
+
+    pub fn mcp_servers_of_bot(
+        &self,
+        bot: BotId,
+        cx: &mut Context<Connection>,
+    ) -> Answer<McpServerList> {
+        self.call(cx, move |takod| takod.mcp_servers_of_bot(&bot))
     }
 
     pub fn set_secret(

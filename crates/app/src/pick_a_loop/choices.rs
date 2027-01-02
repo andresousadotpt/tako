@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::App;
 use tako_protocol::definition::DefinitionPlace;
-use tako_protocol::loop_file::{LoopFile, LoopFileContent};
+use tako_protocol::loop_file::{LoopEntry, LoopFile, LoopFileContent};
 use tako_terminal::visible;
 
 use crate::arms_page::nearest::{Definition, nearest};
@@ -18,6 +18,22 @@ pub struct Choice {
 
 pub fn choices(files: &[LoopFile], folders: &[PathBuf], cx: &App) -> Vec<Choice> {
     listed(files, folders, &|folder| name_of_folder(folder, cx))
+}
+
+pub fn loops_for_a_bot(files: &[LoopFile], folders: &[PathBuf], cx: &App) -> Vec<Choice> {
+    let waits_for_you = |name: &str| {
+        let mut named = files.iter().filter(|file| file.name == name);
+        named.any(|file| match &file.content {
+            LoopFileContent::Loop(fields) => fields
+                .entries
+                .iter()
+                .any(|entry| matches!(entry, LoopEntry::CheckGate { .. })),
+            LoopFileContent::Error(_) => false,
+        })
+    };
+    let mut choices = choices(files, folders, cx);
+    choices.retain(|choice| !waits_for_you(&choice.name));
+    choices
 }
 
 fn listed(

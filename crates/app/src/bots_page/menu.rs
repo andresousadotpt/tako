@@ -94,8 +94,26 @@ impl BotsPage {
                 page.close_the_menu(window, cx);
                 page.turn(id.clone(), !on, cx);
             }));
-        let can_turn = matches!(bot.content, BotContent::Fields(_));
-        let rows = [Some(open), can_turn.then_some(turn)];
+        let faces = self
+            .menu_row("pick-its-face", labels::PICK_A_FACE, color, cx)
+            .on_click(cx.listener(|page, _, window, cx| {
+                page.close_the_menu(window, cx);
+                page.open_the_faces(window, cx);
+            }));
+        let id = bot.id.clone();
+        let delete = self
+            .menu_row("delete-the-bot", labels::DELETE_IT, cx.palette().error, cx)
+            .on_click(cx.listener(move |page, _, window, cx| {
+                page.close_the_menu(window, cx);
+                page.ask_to_delete(id.clone(), window, cx);
+            }));
+        let is_read = matches!(bot.content, BotContent::Fields(_));
+        let rows = [
+            Some(open),
+            is_read.then_some(faces),
+            is_read.then_some(turn),
+            Some(delete),
+        ];
         self.menu_with(menu, rows.into_iter().flatten(), cx)
     }
 

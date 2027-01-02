@@ -70,6 +70,7 @@ use tako_protocol::learning_session::{
 };
 use tako_protocol::loop_change::{LoopChangeParams, LoopReadParams, LoopText};
 use tako_protocol::loop_file::LoopList;
+use tako_protocol::mcp_server::McpServerList;
 use tako_protocol::meaning::ReadAgainParams;
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
@@ -945,6 +946,12 @@ impl Takod for FakeTakod {
 
     fn delete_bot(&self, bot: &BotId) -> Result<Empty, CallError> {
         self.answer(method::BOT_DELETE, json!({ "bot": bot }), || Ok(Empty {}))
+    }
+
+    fn mcp_servers_of_bot(&self, bot: &BotId) -> Result<McpServerList, CallError> {
+        self.answer(method::MCP_SERVER_LIST, json!({ "bot": bot }), || {
+            Ok(McpServerList::default())
+        })
     }
 
     fn set_secret(&self, name: &str, secret: &str) -> Result<Empty, CallError> {

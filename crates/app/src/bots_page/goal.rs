@@ -158,13 +158,17 @@ impl BotsPage {
         })
     }
 
-    fn chips_of(&self, bot: &Bot, fields: &BotFields, cx: &App) -> Div {
-        let palette = cx.palette();
-        let repo = match (&bot.id.repo, fields.repos.first()) {
+    pub(super) fn works_in(&self, bot: &Bot, fields: &BotFields, cx: &App) -> Option<String> {
+        match (&bot.id.repo, fields.repos.first()) {
             (Some(repo), _) => Some(name_of_repo(repo, cx)),
             (None, Some(folder)) => Some(name_of_folder(folder.as_ref(), cx)),
             (None, None) => None,
-        };
+        }
+    }
+
+    fn chips_of(&self, bot: &Bot, fields: &BotFields, cx: &App) -> Div {
+        let palette = cx.palette();
+        let repo = self.works_in(bot, fields, cx);
         let starts = labels::what_starts_it(&fields.trigger, repo.as_deref());
         let (id, sandbox, color) = if self.has_no_sandbox() {
             (

@@ -59,6 +59,7 @@ use crate::learning_session::{
 };
 use crate::loop_change::{LoopChangeParams, LoopReadParams, LoopText};
 use crate::loop_file::LoopList;
+use crate::mcp_server::McpServerList;
 use crate::meaning::ReadAgainParams;
 use crate::message::{Notification, Outcome, Request};
 use crate::mode::SessionSetModeResult;
@@ -207,6 +208,7 @@ pub trait Takod: Send + Sync {
     fn save_bot(&self, params: &BotSaveParams) -> Result<BotSaved, CallError>;
     fn set_bot_face(&self, params: &BotSetFaceParams) -> Result<BotSaved, CallError>;
     fn delete_bot(&self, bot: &BotId) -> Result<Empty, CallError>;
+    fn mcp_servers_of_bot(&self, bot: &BotId) -> Result<McpServerList, CallError>;
     fn set_secret(&self, name: &str, secret: &str) -> Result<Empty, CallError>;
     fn check_sandbox(&self) -> Result<SandboxCheck, CallError>;
     fn list_schedules(&self) -> Result<ScheduleList, CallError>;
@@ -748,6 +750,10 @@ impl Takod for Client {
 
     fn delete_bot(&self, bot: &BotId) -> Result<Empty, CallError> {
         Client::delete_bot(self, bot)
+    }
+
+    fn mcp_servers_of_bot(&self, bot: &BotId) -> Result<McpServerList, CallError> {
+        Client::mcp_servers_of_bot(self, bot)
     }
 
     fn set_secret(&self, name: &str, secret: &str) -> Result<Empty, CallError> {

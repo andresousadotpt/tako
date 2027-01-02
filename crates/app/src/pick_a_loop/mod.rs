@@ -8,6 +8,7 @@ use tako_protocol::CallError;
 use tako_protocol::loop_file::LoopFile;
 use tako_protocol::types::SessionId;
 
+pub use self::choices::loops_for_a_bot;
 use self::choices::{Choice, choices};
 use crate::connection::Connection;
 use crate::parts::menu::{opens_a_menu, under_the_control};

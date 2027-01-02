@@ -2,6 +2,7 @@ mod chat;
 mod memory;
 mod new;
 mod runs;
+mod settings;
 
 use super::*;
 use crate::bots_page::samples::{NOW, bot, broken, run, with, with_fields};
@@ -22,6 +23,7 @@ struct Look {
     runs: Vec<Value>,
     memory: Value,
     sandbox: Value,
+    servers: Value,
     does: &'static [&'static str],
 }
 
@@ -174,6 +176,7 @@ fn render_look(mode: ThemeMode, look: &Look) -> Picture {
         }
     }
     takod.set_reply(method::BOT_MEMORY_LIST, look.memory.clone());
+    takod.set_reply(method::MCP_SERVER_LIST, look.servers.clone());
     takod.set_reply(method::BOT_RUNS, json!({"runs": look.runs}));
     if let Some(updates) = &look.thread {
         takod.set_reply(method::SESSION_GET, chat::session());
@@ -211,6 +214,7 @@ fn look(name: &'static str, list: Option<Value>) -> Look {
         runs: Vec::new(),
         memory: json!({"waiting": [], "facts": [], "changes": []}),
         sandbox: json!({"state": "ready"}),
+        servers: json!({"servers": [], "found": [], "broken": []}),
         does: &[],
     }
 }

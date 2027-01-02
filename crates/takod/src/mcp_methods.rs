@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 use tako_platform::secrets::SecretStore;
+use tako_protocol::bot::BotId;
 use tako_protocol::mcp_server::{
     McpScope, McpServerList, McpServerSignInResult, NameTakenData, SignInAnswer, SignInId,
     secret_name,
@@ -11,6 +12,7 @@ use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::types::{Empty, InvalidParamsData, SessionId};
 use tako_protocol::{RpcError, code};
 
+use crate::bots::{found as bot_found, servers};
 use crate::daemon::Daemon;
 use crate::mcp::edit::{self, EditError};
 use crate::mcp::found::{self, FoundEntry};
@@ -52,10 +54,15 @@ struct SessionFolder {
 
 pub async fn list(daemon: Arc<Daemon>, params: Option<Value>) -> Result<McpServerList, RpcError> {
     let session: Option<SessionId> = field(params.as_ref(), "session")?;
+    let bot: Option<BotId> = field(params.as_ref(), "bot")?;
     if let Some(session) = &session {
         daemon.session_folders(session)?;
     }
-    Ok(yours::server_list(&daemon, session.as_ref()).await)
+    let sources = match &bot {
+        Some(bot) => servers::sources_of(&daemon, &bot_found::one(&daemon, bot).await?),
+        None => yours::sources(&daemon, session.as_ref()),
+    };
+    Ok(yours::server_list(&daemon, sources).await)
 }
 
 pub async fn report_sign_in(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {

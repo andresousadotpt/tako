@@ -7,6 +7,7 @@ use tako_protocol::bot::{Bot, BotRun};
 use tako_protocol::storage::FileError;
 use tako_terminal::visible;
 
+use super::tabs::BotTab;
 use super::{BotsPage, OpenSettingsAt, labels};
 use crate::labels::{OPEN_FILE, TRY_AGAIN, in_your_time};
 use crate::parts::error_line::{ASK_AN_AGENT, error_box, error_box_with_buttons_at_the_left};
@@ -36,7 +37,9 @@ impl BotsPage {
         );
         let add = main_button("add-the-server", labels::add_the_server(server), cx)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenSettingsAt(Section::McpServers))));
-        let needs = error_box_with_buttons_at_the_left(text, vec![add], cx);
+        let change = other_button("change-its-settings", labels::CHANGE_ITS_SETTINGS, cx)
+            .on_click(cx.listener(|page, _, _, cx| page.show_tab(BotTab::Settings, cx)));
+        let needs = error_box_with_buttons_at_the_left(text, vec![add, change], cx);
         Some(needs.debug_selector(|| "needs-a-server".to_string()))
     }
 

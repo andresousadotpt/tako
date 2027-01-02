@@ -7,6 +7,8 @@ use tako_protocol::types::SessionId;
 
 use super::confine;
 use super::fallback::BotSandbox;
+use super::found::Found;
+use super::run::place;
 use crate::acp::client::SignInRequest;
 use crate::arms::runner::{ArmSpec, BotSpec};
 use crate::daemon::Daemon;
@@ -30,6 +32,15 @@ pub fn first_missing_in(sources: &[Source], wanted: &[String]) -> Option<String>
     let listed = list::read_all(sources).servers;
     let is_listed = |name: &&String| listed.iter().any(|server| server.name == **name);
     wanted.iter().find(|name| !is_listed(name)).cloned()
+}
+
+pub fn sources_of(daemon: &Daemon, found: &Found) -> Vec<Source> {
+    let works_in = found
+        .read
+        .as_ref()
+        .ok()
+        .and_then(|bot| place::folder_of(daemon, found, bot));
+    yours::sources_in(daemon, &Vec::from_iter(works_in))
 }
 
 pub fn needs(server: &str) -> String {

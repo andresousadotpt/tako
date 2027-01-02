@@ -20,7 +20,6 @@ use crate::bots::found::{self, Found};
 use crate::bots::{self, confine, line, run, servers, setup, webhooks};
 use crate::daemon::Daemon;
 use crate::definitions::bot::{self as file, Heartbeat, Trigger, Watches};
-use crate::mcp::yours;
 use crate::params::field;
 use crate::session_methods::in_background;
 use crate::switches;
@@ -166,9 +165,7 @@ fn shown(daemon: &Daemon, found: Found, now: &ZonedDateTime) -> Bot {
 }
 
 fn missing_server(daemon: &Daemon, found: &Found, bot: &file::Bot) -> Option<String> {
-    let folder = run::place::folder_of(daemon, found, bot);
-    let sources = yours::sources_in(daemon, &Vec::from_iter(folder));
-    servers::first_missing_in(&sources, &bot.mcp)
+    servers::first_missing_in(&servers::sources_of(daemon, found), &bot.mcp)
 }
 
 fn fields_of(bot: file::Bot, path: &Path, on: bool, now: &ZonedDateTime) -> BotFields {

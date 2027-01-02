@@ -13,6 +13,12 @@ const ROW_PADDING: f32 = 5.;
 const MARK: f32 = 14.;
 const DOT: f32 = 5.;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RowStyle {
+    Plain,
+    Ruled,
+}
+
 pub type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 pub struct RadioRow {
@@ -25,6 +31,7 @@ pub struct RadioRow {
 
 pub fn radio_list(
     id: &'static str,
+    style: RowStyle,
     rows: impl IntoIterator<Item = RadioRow>,
     on_pick: OnPick,
     cx: &App,
@@ -42,10 +49,16 @@ pub fn radio_list(
         .children(rows.into_iter().enumerate().map(|(place, row)| {
             let on_pick = Rc::clone(&on_pick);
             let can_pick = row.can_pick;
-            radio_row(id, place, row, cx).when(can_pick, |row| {
-                row.cursor_pointer()
-                    .on_click(move |_, window, cx| on_pick(place, window, cx))
-            })
+            radio_row(id, place, row, cx)
+                .when(style == RowStyle::Ruled, |row| {
+                    row.items_center().when(place > 0, |row| {
+                        row.border_t_1().border_color(hsla(palette.border))
+                    })
+                })
+                .when(can_pick, |row| {
+                    row.cursor_pointer()
+                        .on_click(move |_, window, cx| on_pick(place, window, cx))
+                })
         }))
 }
 

@@ -15,6 +15,7 @@ use tako_protocol::types::SessionId;
 
 use super::BotsPage;
 use crate::composer;
+use crate::entry_rows::Toggle;
 use crate::labels::history_failed;
 
 pub(super) struct Chat {
@@ -248,7 +249,7 @@ impl BotsPage {
         cx.notify();
     }
 
-    fn toggles_an_entry(&self, cx: &Context<BotsPage>) -> Rc<dyn Fn(usize, &mut App)> {
+    fn toggles_an_entry(&self, cx: &Context<BotsPage>) -> Toggle {
         let page = cx.entity().downgrade();
         Rc::new(move |index, cx| {
             page.update(cx, |page, cx| page.toggle_entry(index, cx))

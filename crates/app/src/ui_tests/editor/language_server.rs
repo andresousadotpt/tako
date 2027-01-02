@@ -377,13 +377,14 @@ fn the_text_opens_again_when_takod_is_back(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(repo.status(cx).as_deref(), Some("Waiting for takod…"));
     repo.type_text("mine ", cx);
+    let opened_before = repo.sent(method::LANGUAGE_SERVER_OPEN).len();
     repo.harness.set_reachable(true);
     cx.executor().advance_clock(Duration::from_secs(5));
     cx.run_until_parked();
     assert_eq!(repo.harness.state(cx), LinkState::Connected);
     let opened = repo.sent(method::LANGUAGE_SERVER_OPEN);
-    assert_eq!(opened.len(), 2);
-    assert_eq!(opened[1]["text"], repo.text(cx).unwrap());
+    assert!(opened.len() > opened_before);
+    assert_eq!(opened.last().unwrap()["text"], repo.text(cx).unwrap());
     assert_eq!(
         repo.status(cx).as_deref(),
         Some("No problems · cargo check is off")

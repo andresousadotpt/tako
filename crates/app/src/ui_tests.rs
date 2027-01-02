@@ -45,6 +45,7 @@ mod bots_memory;
 mod bots_new;
 mod bots_page;
 mod bots_runs;
+mod bots_settings;
 mod brain_map;
 mod buttons;
 mod compare;

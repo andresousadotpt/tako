@@ -49,7 +49,7 @@ use crate::parts::pull_request_chip::pull_request_chip;
 use crate::parts::question_card::{
     question_card, question_field, question_title, question_trouble,
 };
-use crate::parts::radio_list::{RadioRow, radio_list};
+use crate::parts::radio_list::{RadioRow, RowStyle, radio_list};
 use crate::parts::reason_card::reason_card;
 use crate::parts::repo_badge::{BadgeSize, all_repos_badge, badge_chip, folder_chip, repo_badge};
 use crate::parts::segments::{segment, segments};
@@ -766,7 +766,16 @@ fn language_server_parts(cx: &App) -> Div {
         "Radio list, status notes, diff lines, and hover card",
         row()
             .items_start()
-            .child(radio_list("sheet-radio", rows, Rc::new(|_, _, _| {}), cx).w(px(300.)))
+            .child(
+                radio_list(
+                    "sheet-radio",
+                    RowStyle::Plain,
+                    rows,
+                    Rc::new(|_, _, _| {}),
+                    cx,
+                )
+                .w(px(300.)),
+            )
             .child(
                 div()
                     .flex()

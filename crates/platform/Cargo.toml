@@ -19,10 +19,14 @@ core-foundation-sys.workspace = true
 core-graphics.workspace = true
 keyring-core.workspace = true
 objc2.workspace = true
+objc2-core-foundation = { workspace = true, features = ["CFData", "CFDictionary", "CFNumber", "CFString"] }
+objc2-core-graphics = { workspace = true, features = ["CGBitmapContext", "CGColorSpace", "CGContext", "CGImage"] }
 objc2-foundation.workspace = true
+objc2-image-io.workspace = true
 objc2-service-management.workspace = true
 raw-window-handle.workspace = true
 security-framework.workspace = true
 
 [dev-dependencies]
+png.workspace = true
 tempfile.workspace = true

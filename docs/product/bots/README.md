@@ -51,6 +51,10 @@ The **Bots** page in the sidebar lists your bots, with what each one does or wai
 - **Runs** lists what it did before, the newest first. Open one to read its report or its whole chat.
 - **Memory** shows what the bot knows. Keep or drop what it learned from outside, and change or undo the rest. See [Memory](memory.md#check-its-memory).
 
+The **Settings** tab changes the bot's permission mode, MCP servers, rules, and the rest. Each change goes into the bot's file right away, and your comments in it stay. A bot that reads text from strangers can't have Auto review or Full access.
+
+Click a bot's face to pick another one, or to use your own image. **Delete** is in the **⋯** menu: it removes the bot with its runs, its worktrees, and its memory. Its branches and pull requests stay.
+
 A terminal works too:
 
 ```sh

@@ -26,6 +26,7 @@ tracy = ["tako-trace/tracy"]
 
 [dependencies]
 tako-crash.workspace = true
+base64.workspace = true
 tako-platform.workspace = true
 tako-protocol.workspace = true
 tako-search.workspace = true

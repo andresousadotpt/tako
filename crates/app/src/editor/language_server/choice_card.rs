@@ -17,7 +17,7 @@ use super::labels::{self, About};
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::dialog::title_line;
 use crate::parts::diff_line::diff_line;
-use crate::parts::radio_list::{RadioRow, radio_list};
+use crate::parts::radio_list::{RadioRow, RowStyle, radio_list};
 use crate::parts::raised::raised;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -135,7 +135,7 @@ fn question<V: ShowsAForm>(about: About, choice: &Choice, cx: &Context<V>) -> Di
                 .text_color(hsla(cx.palette().text))
                 .child(title),
         )
-        .child(radio_list(id, rows, on_pick, cx))
+        .child(radio_list(id, RowStyle::Plain, rows, on_pick, cx))
 }
 
 pub(super) fn why_it_stays_off(choice: &Choice, cx: &App) -> Option<Div> {

@@ -1,6 +1,8 @@
 mod chat;
 mod connect;
+mod delete;
 mod empty;
+mod faces;
 mod goal;
 pub mod labels;
 mod line;
@@ -11,6 +13,7 @@ mod new;
 mod runs;
 #[cfg(test)]
 pub mod samples;
+mod settings;
 mod tabs;
 mod trigger;
 mod trouble;
@@ -28,10 +31,13 @@ use tako_protocol::storage::RepoId;
 
 use self::chat::Chat;
 use self::connect::Steps;
+use self::delete::Deleting;
+use self::faces::Faces;
 use self::memory::Memory;
 use self::menu::BotMenu;
 use self::new::NewBot;
 use self::runs::Runs;
+use self::settings::Settings;
 use self::tabs::BotTab;
 use crate::arms_page::not_trusted::ReviewTheRepo;
 use crate::connection::{Connection, ConnectionEvent};
@@ -71,6 +77,9 @@ pub struct BotsPage {
     reviews_memory: bool,
     form: Option<NewBot>,
     steps: Option<Steps>,
+    settings: Settings,
+    faces: Option<Faces>,
+    deleting: Option<Deleting>,
     is_open: bool,
     reading: Task<()>,
     checking_the_sandbox: Task<()>,
@@ -119,6 +128,9 @@ impl BotsPage {
             reviews_memory: false,
             form: None,
             steps: None,
+            settings: Settings::default(),
+            faces: None,
+            deleting: None,
             is_open: false,
             reading: Task::ready(()),
             checking_the_sandbox: Task::ready(()),
@@ -151,6 +163,9 @@ impl BotsPage {
         self.reviews_memory = false;
         self.form = None;
         self.steps = None;
+        self.faces = None;
+        self.deleting = None;
+        self.settings.close();
         self.memory.close();
         self.ticking = Task::ready(());
     }
@@ -222,6 +237,7 @@ impl BotsPage {
                 self.follow_the_run(cx);
                 self.read_the_runs(cx);
                 self.read_memory(cx);
+                self.read_for_settings(cx);
                 self.save_the_new_secret(cx);
                 self.tick_while_one_works(cx);
             }
@@ -254,6 +270,8 @@ impl BotsPage {
         self.narrow = InANarrowWindow::TheBot;
         self.tab = BotTab::Chat;
         self.chat.older = None;
+        self.faces = None;
+        self.settings.close();
         self.memory.close();
         self.follow_the_run(cx);
         cx.notify();
@@ -372,6 +390,12 @@ impl BotsPage {
                 _ if does.starts_with("fill in ") => {
                     let what = does.trim_start_matches("fill in ");
                     self.fill_the_form_for_a_preview(what, window, cx);
+                }
+                "show the settings" => self.show_tab(BotTab::Settings, cx),
+                "open the faces" => self.open_the_faces(window, cx),
+                "ask to delete it" => {
+                    let bot = self.selected.clone().expect("no bot is open");
+                    self.ask_to_delete(bot, window, cx);
                 }
                 "show the memory" => self.show_tab(BotTab::Memory, cx),
                 "review the facts" => self.open_the_review(cx),

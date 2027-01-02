@@ -99,7 +99,7 @@ Each row changes one field of the bot's file. `takod` makes the change, not the 
 
 **Who can pick what.** `bot.list` says why a bot reads text from strangers: its trigger, or its MCP servers. With a reason, Auto review and Full access are gray. When you add a server to a bot in one of these modes, the app asks you to change the mode first.
 
-**A face.** The app scales your image to 256 × 256 and sends it as PNG. `takod` checks its type and that it has at most 1 MB, and writes it to `faces/<name>.png` next to the bot's file. An animated GIF becomes a still picture.
+**A face.** The app cuts the middle square out of your image, scales it to 256 × 256, and sends it as PNG. macOS reads the image, so it can be any format that Preview opens, like HEIC. `takod` checks its type and that it has at most 1 MB, and writes it to `faces/<name>.png` next to the bot's file. An animated GIF becomes a still picture.
 
 **Delete** removes the bot's file, its runs, its worktrees, and its memory. Its branches and pull requests stay. A working bot stops first.
 
@@ -114,26 +114,31 @@ Each row changes one field of the bot's file. `takod` makes the change, not the 
 | `bot.save`                               | One field and its new value                                                                                                                      |
 | `bot.set_face`                           | A PNG for the face                                                                                                                               |
 | `bot.delete`                             | Remove a bot                                                                                                                                     |
+| `mcp_server.list`                        | New: `bot`. The MCP servers this bot can use: yours, and those of the repo it works in                                                           |
 | `bot_memory.change`, `bot_memory.forget` | You change or forget a fact that the bot knows                                                                                                   |
 
-Only the app can send the last seven. So no arm or bot can give a bot more rights.
+Only the app can send the ones from `bot.send` to `bot_memory.forget`. So no arm or bot can give a bot more rights.
 
 ### Parts in the app
 
-| Part                 | Its job                                                                                        |
-| -------------------- | ---------------------------------------------------------------------------------------------- |
-| `bots_page/`         | The list, the header, and the tabs. One file per tab. `line` picks what a bot says in the list |
-| `bots_page/runs/`    | The runs, and the bar above an older one                                                       |
-| `bots_page/chat/`    | The rows, the cards at the end of a run, what tako blocked, and the message box                |
-| `bots_page/new/`     | The form of a new bot, with its name and where it lives                                        |
-| `bots_page/trigger/` | What starts a bot: you, set times, a change, or GitHub                                         |
-| `bots_page/connect/` | The webhook's steps, with its address and its secret                                           |
-| `bots_page/empty.rs` | The page with no bots, and its ideas                                                           |
-| `bots_page/memory/`  | Waiting facts, what it knows, and the history. Screen 15 uses the same cards                   |
-| `entry_rows.rs`      | The rows of what an agent did, for a session's chat and a bot's chat                           |
-| `parts/segments.rs`  | The tabs of a bot, and when a new schedule starts                                              |
-| `set_times.rs`       | **Every hour**, **Every day**, **Every week**, and **Cron**, for a schedule and a bot          |
-| `repo_place.rs`      | The repos you can pick, the last used one first                                                |
+| Part                      | Its job                                                                                        |
+| ------------------------- | ---------------------------------------------------------------------------------------------- |
+| `bots_page/`              | The list, the header, and the tabs. One file per tab. `line` picks what a bot says in the list |
+| `bots_page/runs/`         | The runs, and the bar above an older one                                                       |
+| `bots_page/chat/`         | The rows, the cards at the end of a run, what tako blocked, and the message box                |
+| `bots_page/new/`          | The form of a new bot, with its name and where it lives                                        |
+| `bots_page/trigger/`      | What starts a bot: you, set times, a change, or GitHub                                         |
+| `bots_page/connect/`      | The webhook's steps, with its address and its secret                                           |
+| `bots_page/empty.rs`      | The page with no bots, and its ideas                                                           |
+| `bots_page/memory/`       | Waiting facts, what it knows, and the history. Screen 15 uses the same cards                   |
+| `bots_page/settings/`     | One file per setting, and the save of one field at a time                                      |
+| `bots_page/faces/`        | The faces, and your own image                                                                  |
+| `bots_page/delete.rs`     | What you lose, before you delete a bot                                                         |
+| `platform/src/picture.rs` | A square PNG from any image, through macOS                                                     |
+| `entry_rows.rs`           | The rows of what an agent did, for a session's chat and a bot's chat                           |
+| `parts/segments.rs`       | The tabs of a bot, and when a new schedule starts                                              |
+| `set_times.rs`            | **Every hour**, **Every day**, **Every week**, and **Cron**, for a schedule and a bot          |
+| `repo_place.rs`           | The repos you can pick, the last used one first                                                |
 
 ### Errors
 
@@ -175,12 +180,12 @@ Only the app can send the last seven. So no arm or bot can give a bot more right
 5. **Runs.** Done, except for **Show the changes**.
 6. **Memory,** and **Memory to review** (#65). Done.
 7. **New bot,** the webhook's steps, and the page with no bots. Done.
-8. **Settings,** faces, and delete.
+8. **Settings,** faces, and delete. Done, except for **Edit**, **Change**, and **+ Rule** (see [Open](#open)).
 9. **The side-by-side check** against the six screens, in light and dark, with `make previews`.
 
 ## Open
 
-- **Where does "Show the changes" open?** Screens 274 and 275 have the button in a report, but no screen shows what it opens.
+- **Is [screen 277](../../design/previews/delegate-to-a-bot/277-bots-edit-and-changes.png) right?** It draws what **Edit**, **Change**, and **+ Rule** open in the Settings tab, and where **Show the changes** goes. The build waits for it. Until then, **Open file** in the **⋯** menu is how you change these three.
 
 What @andresousadotpt decided on 2027-01-02:
 

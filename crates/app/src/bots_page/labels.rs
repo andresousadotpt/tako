@@ -26,6 +26,16 @@ pub const START_AGAIN: &str = "Start again";
 pub const STOP: &str = "Stop";
 pub const TURN_ON: &str = "Turn on";
 pub const TURN_OFF: &str = "Turn off";
+pub const PICK_A_FACE: &str = "Pick a face…";
+pub const UPLOAD: &str = "Upload";
+pub const USE_THIS_PICTURE: &str = "Use it";
+pub const ANY_IMAGE_WORKS: &str =
+    "Any image works: a PNG, a GIF, a photo of your cat. It's saved with the bot's file.";
+pub const NO_PICTURE: &str = "This isn't a picture that tako can read. Pick another one.";
+pub const CANT_READ_IT: &str = "tako can't open this file. Pick another one.";
+pub const DELETE_IT: &str = "Delete…";
+pub const DELETE: &str = "Delete";
+pub const CHANGE_ITS_SETTINGS: &str = "Change its settings";
 pub const MORE: &str = "⋯";
 pub const MORE_ABOUT_IT: &str = "More";
 pub const BACK: &str = "‹ Bots";
@@ -81,6 +91,7 @@ pub const COMES_WHEN_YOU_SAVE: &str = "It comes when you save the webhook.";
 pub const CHAT: &str = "Chat";
 pub const RUNS: &str = "Runs";
 pub const MEMORY: &str = "Memory";
+pub const SETTINGS: &str = "Settings";
 pub const PARTS_OF_A_BOT: &str = "Parts of this bot";
 pub const NO_RUNS_YET: &str = "No runs yet";
 pub const OPEN_THE_CHAT: &str = "Open the chat";
@@ -563,6 +574,25 @@ pub fn add_the_server(server: &str) -> String {
 
 pub fn cant_read(file: &str) -> String {
     format!("tako can't read {file}")
+}
+
+pub fn pick_a_face_for(bot: &BotId) -> String {
+    format!("Pick a face for {}", name(bot))
+}
+
+pub fn delete_question(bot: &BotId) -> String {
+    format!("Delete {}?", name(bot))
+}
+
+pub fn what_delete_removes(repo: Option<&str>) -> String {
+    let place = repo.unwrap_or("~/.tako/bots");
+    let removes = format!(
+        "This removes its file from {place}, its runs, and its memory. Its branches and PRs stay."
+    );
+    match repo {
+        Some(_) => format!("{removes} Your team still has the file until you push."),
+        None => removes,
+    }
 }
 
 pub fn cant_do(what: &str, error: &CallError) -> String {

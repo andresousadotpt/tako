@@ -17,16 +17,18 @@ pub(super) enum BotTab {
     Chat,
     Runs,
     Memory,
+    Settings,
 }
 
 impl BotTab {
-    pub const ALL: [BotTab; 3] = [BotTab::Chat, BotTab::Runs, BotTab::Memory];
+    pub const ALL: [BotTab; 4] = [BotTab::Chat, BotTab::Runs, BotTab::Memory, BotTab::Settings];
 
     pub fn id(self) -> &'static str {
         match self {
             BotTab::Chat => "tab-chat",
             BotTab::Runs => "tab-runs",
             BotTab::Memory => "tab-memory",
+            BotTab::Settings => "tab-settings",
         }
     }
 
@@ -35,6 +37,7 @@ impl BotTab {
             BotTab::Chat => labels::CHAT,
             BotTab::Runs => labels::RUNS,
             BotTab::Memory => labels::MEMORY,
+            BotTab::Settings => labels::SETTINGS,
         }
     }
 }
@@ -44,10 +47,12 @@ impl BotsPage {
         self.tab = tab;
         self.menu = None;
         self.memory.close();
+        self.settings.close();
         match tab {
             BotTab::Chat => {}
             BotTab::Runs => self.read_the_runs(cx),
             BotTab::Memory => self.read_memory(cx),
+            BotTab::Settings => self.read_for_settings(cx),
         }
         cx.notify();
     }

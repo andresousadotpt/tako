@@ -7756,6 +7756,17 @@ fn mcp_server_messages() -> Vec<(&'static str, String)> {
                 method::MCP_SERVER_LIST,
                 Some(value(McpServerListParams {
                     session: Some(session()),
+                    bot: None,
+                })),
+            ),
+        ),
+        (
+            "mcp-server-list-request-for-a-bot",
+            request(
+                method::MCP_SERVER_LIST,
+                Some(value(McpServerListParams {
+                    session: None,
+                    bot: Some(inbox()),
                 })),
             ),
         ),

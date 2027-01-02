@@ -111,7 +111,7 @@ pub fn usable_profiles(daemon: &Daemon) -> Vec<Profile> {
         .collect()
 }
 
-pub async fn server_list(daemon: &Daemon, session: Option<&SessionId>) -> McpServerList {
+pub async fn server_list(daemon: &Daemon, sources: Vec<Source>) -> McpServerList {
     let agents = usable_profiles(daemon)
         .into_iter()
         .map(|profile| AgentView {
@@ -121,7 +121,7 @@ pub async fn server_list(daemon: &Daemon, session: Option<&SessionId>) -> McpSer
         })
         .collect();
     let view = ListView {
-        sources: sources(daemon, session),
+        sources,
         agents,
         env: daemon.agents().env().await,
         home: daemon.config().home.clone(),
@@ -136,7 +136,7 @@ pub async fn server_list(daemon: &Daemon, session: Option<&SessionId>) -> McpSer
 }
 
 pub async fn notify_changed(daemon: &Daemon) {
-    let list = server_list(daemon, None).await;
+    let list = server_list(daemon, sources(daemon, None)).await;
     daemon.notify_apps(method::MCP_SERVER_CHANGED, list);
 }
 

@@ -255,3 +255,35 @@ fn only_the_app_makes_changes_and_deletes_a_bot() {
     }
     assert_eq!(fields(&cli, &watcher).hash, change.hash);
 }
+
+#[test]
+fn a_bot_in_a_repo_can_use_that_repos_mcp_servers() {
+    let (takod, app) = start();
+    let servers = |name: &str| format!(r#"{{"mcpServers": {{"{name}": {{"command": "true"}}}}}}"#);
+    fs::write(takod.home().join("mcp.json"), servers("gmail")).unwrap();
+    let repo = repo_with_a_bot(&app, "pr-watcher", "");
+    fs::create_dir(repo.path().join(".agents")).unwrap();
+    fs::write(repo.path().join(".agents/mcp.json"), servers("linear")).unwrap();
+    trust(&app, repo.path());
+    let in_the_repo = BotId {
+        repo: Some(RepoId(REPO.to_string())),
+        name: "pr-watcher".to_string(),
+    };
+    let yours = a_watcher(takod.home());
+    let names = |bot: &BotId| {
+        let servers = app.mcp_servers_of_bot(bot).unwrap().servers;
+        Vec::from_iter(servers.into_iter().map(|server| server.name))
+    };
+
+    assert_eq!(names(&in_the_repo), ["gmail", "linear"]);
+    assert_eq!(names(&yours), ["gmail"]);
+
+    let gone = BotId {
+        name: "nobody".to_string(),
+        ..yours
+    };
+    assert_eq!(
+        rpc_error(app.mcp_servers_of_bot(&gone)).code,
+        code::NOT_FOUND
+    );
+}

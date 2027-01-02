@@ -2,7 +2,7 @@ use std::env;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Context, Div, InteractiveElement, IntoElement, ParentElement, Render,
+    Anchor, Context, Div, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 use tako_protocol::bot::{Bot, BotContent};
@@ -12,6 +12,7 @@ use super::list::face_of;
 use super::tabs::BotTab;
 use super::{BotsPage, InANarrowWindow, labels};
 use crate::parts::face::face;
+use crate::parts::menu::under_the_control;
 use crate::pull_requests::draw::{blue_text, other_button};
 use crate::session_view::is_narrow;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -50,6 +51,7 @@ impl Render for BotsPage {
         }
         let dialog = self.form_dialog(window, cx);
         let dialog = dialog.or_else(|| self.steps_dialog(window, cx));
+        let dialog = dialog.or_else(|| self.delete_question(window, cx));
         let shows_the_list = !narrow || self.narrow == InANarrowWindow::TheList;
         let shows_the_bot = !narrow || self.narrow == InANarrowWindow::TheBot;
         let bot = self.selected_bot().filter(|_| shows_the_bot);
@@ -110,13 +112,14 @@ impl BotsPage {
             .min_h_0()
             .child(self.bot_header(bot, narrow, cx))
             .map(|column| match &bot.content {
-                BotContent::Fields(_) => match self.tab {
+                BotContent::Fields(fields) => match self.tab {
                     BotTab::Chat => column
                         .children(self.old_run_bar(cx))
                         .child(self.chat(cx))
                         .children(composer.filter(|_| self.chat.older.is_none())),
                     BotTab::Runs => column.child(self.runs(bot, cx)),
                     BotTab::Memory => column.child(self.memory_of(bot, window, cx)),
+                    BotTab::Settings => column.child(self.settings_of(bot, fields, cx)),
                 },
                 BotContent::Error(error) => column.child(self.cant_read(error, cx)),
             })
@@ -128,6 +131,7 @@ impl BotsPage {
             blue_text("back-to-the-bots", labels::BACK, cx)
                 .on_click(cx.listener(|page, _, _, cx| page.back_to_the_list(cx)))
         });
+        let faces = self.faces_popover(bot, face_of(bot), cx);
         let path = labels::where_its_file_is(&bot.id, &bot.path, env::home_dir().as_deref());
         div()
             .debug_selector(|| "bot-header".to_string())
@@ -140,7 +144,13 @@ impl BotsPage {
             .border_b_1()
             .border_color(hsla(palette.border))
             .children(back)
-            .child(face(&bot.id, face_of(bot), FACE, cx))
+            .child(
+                div()
+                    .relative()
+                    .flex_none()
+                    .child(face(&bot.id, face_of(bot), FACE, cx))
+                    .children(faces.map(|faces| under_the_control(faces, Anchor::TopLeft))),
+            )
             .child(
                 div()
                     .flex_none()

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::arm::ArmId;
+use crate::bot::BotId;
 use crate::client::{CallError, Client};
 use crate::error::RpcError;
 use crate::storage::FileError;
@@ -114,6 +115,8 @@ pub struct McpServerList {
 pub struct McpServerListParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<BotId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -260,6 +263,15 @@ impl Client {
     ) -> Result<McpServerList, CallError> {
         let params = McpServerListParams {
             session: session.cloned(),
+            bot: None,
+        };
+        self.call_with(method::MCP_SERVER_LIST, &params)
+    }
+
+    pub fn mcp_servers_of_bot(&self, bot: &BotId) -> Result<McpServerList, CallError> {
+        let params = McpServerListParams {
+            session: None,
+            bot: Some(bot.clone()),
         };
         self.call_with(method::MCP_SERVER_LIST, &params)
     }

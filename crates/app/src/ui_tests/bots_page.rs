@@ -165,7 +165,7 @@ fn the_menu_turns_a_bot_off_with_the_keyboard(cx: &mut TestAppContext) {
     press(&harness, "escape", cx);
     assert!(!harness.is_on_screen("bot-menu", cx));
     harness.click("bot-more", cx);
-    press(&harness, "down down enter", cx);
+    press(&harness, "down down down enter", cx);
     assert_eq!(
         last(&harness, method::BOT_SET_ON),
         json!({"bot": {"repo": null, "name": "pr-watcher"}, "on": false})
