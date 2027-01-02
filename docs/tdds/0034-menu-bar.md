@@ -1,6 +1,6 @@
 # 0034 The menu bar item
 
-**Status:** Review · 2027-01-02
+**Status:** Accepted · 2027-01-02
 
 ## Context
 
@@ -85,13 +85,13 @@ tako's logo, and one dot for each session or bot that works, up to five. An oran
 
 ## Options
 
-| Option                                      | Verdict                                                                                                          |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **A: a click opens the session**            | **Proposed.** You see the whole command, its mode, and why, before you answer. A notification works the same way |
-| B: **Allow once** and **Deny** in a submenu | Faster, but a menu cuts a long command. tako would show the two only when the whole command fits                 |
-| A popover like screen 5                     | No: `muda` draws only menus, and Apple says not to                                                               |
-| The gray text after the title, in one color | No: harder to read. AppKit takes a title with colors and a tab stop, and `muda` passes it on                     |
-| Read the lists each time you open the menu  | No: the answer comes after macOS drew the menu                                                                   |
+| Option                                      | Verdict                                                                                                        |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| **A: a click opens the session**            | **Chosen.** You see the whole command, its mode, and why, before you answer. A notification works the same way |
+| B: **Allow once** and **Deny** in a submenu | No: faster, but a menu cuts a long command. tako would show the two only when the whole command fits           |
+| A popover like screen 5                     | No: `muda` draws only menus, and Apple says not to                                                             |
+| The gray text after the title, in one color | No: harder to read. AppKit takes a title with colors and a tab stop, and `muda` passes it on                   |
+| Read the lists each time you open the menu  | No: the answer comes after macOS drew the menu                                                                 |
 
 ## Checks
 
@@ -113,7 +113,12 @@ tako's logo, and one dot for each session or bot that works, up to five. An oran
 
 ## Open
 
-- **Option A or B** for a permission: open the session, or answer in the menu?
+Nothing.
+
+What @andresousadotpt decided on 2027-01-02:
+
+- **[Screen 278](../../design/previews/delegate-to-a-bot/278-menu-bar.png)** shows how the menu looks.
+- **A click on a permission opens the session.** You answer there, not in the menu.
 
 ## Sources
 
