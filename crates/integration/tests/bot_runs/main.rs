@@ -29,7 +29,7 @@ use tako_platform::sandbox::{
 use tako_platform::secrets::SecretStore;
 use tako_protocol::Client;
 use tako_protocol::bot::{BotAnswerParams, BotId, BotRun, BotRunState, SandboxCheck};
-use tako_protocol::types::ClientKind;
+use tako_protocol::types::{ClientKind, StopReason};
 use tako_testkit::fake_agent::FakeAgentProfile;
 use tako_testkit::{MemorySecretStore, TempHome};
 use takod::app_check::AppRule;
@@ -244,6 +244,10 @@ fn write_loop(home: &Path, setup: &Setup) {
     if !setup.loop_file.is_empty() {
         fs::write(home.join("loops/ship.yaml"), setup.loop_file).unwrap();
     }
+}
+
+fn is_alive(process: libc::pid_t) -> bool {
+    unsafe { libc::kill(process, 0) == 0 }
 }
 
 fn requests_in(log: &Path, method: &str) -> Vec<Value> {
@@ -858,6 +862,26 @@ fn a_run_is_stopped_after_takod_stops() {
 }
 
 #[test]
+fn stop_all_ends_the_agent_of_a_bot_before_takod_quits() {
+    let bot = ABot::with(Setup {
+        steps: &format!("{START}{WAITS}"),
+        runs_first: "echo $$ >agent.pid",
+        ..Setup::default()
+    });
+    bot.app.run_bot(&id()).unwrap();
+    bot.until_it_has_a_prompt();
+    let works_in = bot.runs().remove(0).work.unwrap().folder;
+    let process = fs::read_to_string(works_in.join("agent.pid")).unwrap();
+    let process: libc::pid_t = process.trim().parse().unwrap();
+    assert!(is_alive(process));
+
+    bot.app.stop_all().unwrap();
+
+    assert_eq!(bot.takod.wait_for_exit().unwrap(), StopReason::StopAll);
+    assert!(!is_alive(process));
+}
+
+#[test]
 fn a_bot_needs_a_repo_with_a_commit() {
     let bot = ABot::with(Setup::default());
     let plain = tempfile::tempdir().unwrap();
@@ -940,9 +964,5 @@ fn a_program_that_left_the_bots_group_ends_with_the_run() {
     assert!(run.problems.is_empty(), "{:?}", run.problems);
     let left = fs::read_to_string(run.work.unwrap().folder.join("left")).unwrap();
     let process: libc::pid_t = left.trim().parse().unwrap();
-    assert_eq!(
-        unsafe { libc::kill(process, 0) },
-        -1,
-        "{process} still runs"
-    );
+    assert!(!is_alive(process), "{process} still runs");
 }

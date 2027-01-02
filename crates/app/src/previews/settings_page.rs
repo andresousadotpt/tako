@@ -19,6 +19,7 @@ const PICTURES: &str = "repos-and-settings/223-pictures-states.png";
 const STATES: &str = "repos-and-settings/219-settings-states.png";
 const LIBRARY: &str = "repos-and-settings/220-knowledge-library-states.png";
 const BY_MEANING: &str = "repos-and-settings/225-search-by-meaning.png";
+const MENU_BAR_PRACTICE: &str = "repos-and-settings/279-menu-bar-practice.png";
 const TOKEN_USE: &str = "build-your-own/235-token-use.png";
 const PRIVACY: &str = "repos-and-settings/224-privacy-and-data-pictures.png";
 const PRIVACY_STATES: &str = "repos-and-settings/221-privacy-and-data-states.png";
@@ -492,6 +493,21 @@ fn broken_file(takod: &FakeTakod, _: &Path) {
         column: None,
         message: "a tab can't start a line".to_string(),
     }));
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn practice_in_the_menu_bar() {
+    let on = Look {
+        mockup: MENU_BAR_PRACTICE,
+        ..Look::of("279-on")
+    };
+    preview(Look {
+        name: "279-off",
+        settings: json!({"menu_bar_practice": "off"}),
+        ..on.clone()
+    });
+    preview(on);
 }
 
 #[test]

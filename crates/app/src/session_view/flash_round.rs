@@ -1,4 +1,5 @@
 use gpui::{Context, Focusable, Window};
+use tako_protocol::practice::PracticeItem;
 use tako_protocol::types::SessionId;
 
 use super::SessionView;
@@ -23,6 +24,21 @@ impl SessionView {
             self.focus_the_composer(window, cx);
             self.composer_keeps_the_focus = true;
         }
+    }
+
+    pub fn start_a_flash_round(
+        &mut self,
+        session: &SessionId,
+        item: PracticeItem,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        let asks = self.asks_you_something(session, cx);
+        self.composer_keeps_the_focus = false;
+        self.flash_round.update(cx, |round, cx| {
+            round.you_look_at(Some(session), asks, cx);
+            round.starts_with(session, item, window, cx);
+        });
     }
 
     pub(super) fn asks_you_something(

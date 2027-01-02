@@ -21,6 +21,7 @@ use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource};
 use tako_protocol::bot::BotRun;
 use tako_protocol::note::NoteId;
 use tako_protocol::notifier::{About, AppShowParams};
+use tako_protocol::practice::PracticeItem;
 use tako_protocol::storage::RepoId;
 use tako_protocol::trust::TrustPlace;
 use tako_protocol::types::SessionId;
@@ -524,6 +525,19 @@ impl Workspace {
             }
             About::Practice => self.select(Selection::Page(Page::Practice), cx),
         }
+    }
+
+    pub fn start_a_flash_round(
+        &mut self,
+        session: SessionId,
+        item: PracticeItem,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.select(Selection::Session(session.clone()), cx);
+        self.session_view.update(cx, |view, cx| {
+            view.start_a_flash_round(&session, item, window, cx)
+        });
     }
 
     pub fn select(&mut self, selection: Selection, cx: &mut Context<Workspace>) {

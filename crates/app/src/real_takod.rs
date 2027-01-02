@@ -38,10 +38,14 @@ impl RealTakod {
         config.account = Some(takod.account());
         change(takod.home.path(), &mut config);
         thread::spawn(move || takod::run_until(config, std::future::pending()));
-        while Client::connect(&takod.home.socket_path()).is_err() {
+        while !takod.answers() {
             thread::sleep(START_POLL);
         }
         takod
+    }
+
+    pub fn answers(&self) -> bool {
+        Client::connect(&self.home.socket_path()).is_ok()
     }
 
     pub fn folder(&self, name: &str) -> PathBuf {

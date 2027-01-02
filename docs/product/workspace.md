@@ -117,12 +117,16 @@ tako removes secrets (tokens, passwords, keys) from the message before you see i
 
 ## Menu bar
 
-tako has a menu bar item. It shows which arms run and what needs you.
+tako has a menu bar item. [Its menu](../../design/previews/delegate-to-a-bot/278-menu-bar.png) shows what needs you and what works, also while tako's window is closed.
 
+- **The dots** next to the icon count the sessions and bots that work, up to five. An orange dot says that something needs you.
+- **Needs you** lists permissions, sessions that wait for you, bots that are stuck, paused, or failed, and schedules that failed.
+- **Working** lists each session and bot that works, and what it does now.
+- **Click a line** to open it in tako. You answer a permission in its session, where you see the whole command.
 - **Close the window** (Cmd+W): the menu bar item stays.
 - **Quit** (Cmd+Q): closes the app and its menu bar item, without asking. Arms, bots, and schedules keep running in the background.
 - **Stop all and quit**, in the menu bar menu: stops everything.
-- **Practice**: the menu shows one practice item. Click it to start a flash round in the app.
+- **Practice**: while arms work, the menu shows one practice item. Click it to start a flash round with that item. Turn it off in [Settings](settings.md#general).
 - **Updates** install only when nothing runs. Until then the menu says "Update ready".
 
 When something needs you and the app is closed, you get a notification. See [ADR 0002](../adrs/0002-process-model.md).

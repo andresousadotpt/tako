@@ -215,6 +215,16 @@ fn off_and_on_go_to_the_file(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn practice_in_the_menu_bar_is_on_until_you_pick_off(cx: &mut TestAppContext) {
+    let harness = open(cx);
+    assert!(harness.is_on_screen("pick-menu-bar-practice-1-picked", cx));
+    harness.click("pick-menu-bar-practice-Off", cx);
+    let off = written(&["menu_bar_practice"], json!(false), Value::Null);
+    assert_eq!(last_write(&harness), off);
+    assert!(harness.is_on_screen("pick-menu-bar-practice-0-picked", cx));
+}
+
+#[gpui::test]
 fn a_section_that_isnt_built_cant_be_opened(cx: &mut TestAppContext) {
     let harness = open(cx);
     harness.click("settings-sharing", cx);

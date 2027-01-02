@@ -10,6 +10,8 @@ use gpui::{
 use gpui_kit_assets::IconName;
 use tako_platform::quit_event;
 use tako_protocol::notifier::AppShowParams;
+use tako_protocol::practice::PracticeItem;
+use tako_protocol::types::SessionId;
 
 use crate::actions::{CloseWindow, InstallCli, Quit, StopAllAndQuit};
 use crate::connection::{Connection, ConnectionEvent};
@@ -429,18 +431,41 @@ fn on_connection_event(event: ConnectionEvent, cx: &mut App) {
 }
 
 fn show(request: u64, what: AppShowParams, cx: &mut App) {
+    let opening = open(what, cx);
+    cx.spawn(async move |cx| {
+        if opening.await {
+            cx.update(|cx| {
+                connection(cx).update(cx, |connection, cx| connection.respond_shown(request, cx))
+            });
+        }
+    })
+    .detach();
+}
+
+pub fn open(what: AppShowParams, cx: &mut App) -> Task<bool> {
+    let window = main_window(cx);
+    cx.spawn(async move |cx| {
+        let Some(window) = window.await else {
+            return false;
+        };
+        let shown = window.update(cx, |workspace, _, cx| workspace.show(what, cx));
+        activate(window, cx);
+        shown.is_ok()
+    })
+}
+
+pub fn start_a_flash_round(session: SessionId, item: PracticeItem, cx: &mut App) {
     let window = main_window(cx);
     cx.spawn(async move |cx| {
         let Some(window) = window.await else {
             return;
         };
-        let shown = window.update(cx, |workspace, _, cx| workspace.show(what, cx));
+        window
+            .update(cx, |workspace, window, cx| {
+                workspace.start_a_flash_round(session, item, window, cx)
+            })
+            .ok();
         activate(window, cx);
-        if shown.is_ok() {
-            cx.update(|cx| {
-                connection(cx).update(cx, |connection, cx| connection.respond_shown(request, cx))
-            });
-        }
     })
     .detach();
 }

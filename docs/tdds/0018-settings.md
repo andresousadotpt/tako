@@ -38,6 +38,8 @@ Screens 219 to 221 draw the states that these leave out. @andresousadotpt approv
 - [223 More states](../../design/previews/repos-and-settings/223-pictures-states.png)
 - [224 Privacy and data](../../design/previews/repos-and-settings/224-privacy-and-data-pictures.png)
 
+**Practice in the menu bar.** [Screen 279](../../design/previews/repos-and-settings/279-menu-bar-practice.png) adds its row to General. @andresousadotpt approved it on 2027-01-02. [TDD 0034](0034-menu-bar.md) says what it does.
+
 ## Goals
 
 - Every setting that tako follows today has a row, and a change works at once.
@@ -47,7 +49,7 @@ Screens 219 to 221 draw the states that these leave out. @andresousadotpt approv
 
 ## Non-goals
 
-- **Rows for parts that don't exist yet.** A switch that does nothing misleads you. Each row comes with its part: updates (#20), practice in the menu bar (#69), and the learner model (#52).
+- **Rows for parts that don't exist yet.** A switch that does nothing misleads you. Each row comes with its part: updates (#20) and the learner model (#52).
 - **MCP servers, Notifications, Dictation, the tour, and most of Agents and models.** #13, #14, #16, and #18 build them. Agents and models has the agents on this Mac ([TDD 0005](0005-agents.md#agents-you-install)) and the tokens this week ([TDD 0001](0001-token-use.md#ui)).
 - **Repo settings.** They live on the Repos page (#182).
 

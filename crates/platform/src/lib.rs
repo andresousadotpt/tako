@@ -6,6 +6,8 @@ pub mod files;
 pub mod kept_text;
 #[cfg(target_os = "macos")]
 pub mod launch_agent;
+#[cfg(target_os = "macos")]
+pub mod menu_text;
 pub mod only_holder;
 #[cfg(target_os = "macos")]
 pub mod picture;

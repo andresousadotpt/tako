@@ -67,6 +67,7 @@ mod library;
 mod long_log;
 mod loop_canvas;
 mod mac_keys;
+mod menu_bar;
 mod menus;
 mod messages;
 mod new_session;

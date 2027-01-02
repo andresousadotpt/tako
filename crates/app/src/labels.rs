@@ -41,6 +41,7 @@ pub mod guess;
 pub mod keep_rule;
 pub mod learning_session;
 pub mod loop_run;
+pub mod menu_bar;
 pub mod notes;
 pub mod palette_loops;
 pub mod plain_folder;

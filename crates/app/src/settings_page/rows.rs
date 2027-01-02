@@ -41,7 +41,7 @@ const YOUR_FILES: &str = "Your files";
 const WHAT_LEAVES: &str = "What leaves your Mac";
 const START_OVER: &str = "Start over";
 
-pub const ROWS: [Row; 20] = [
+pub const ROWS: [Row; 21] = [
     Row {
         id: "setting-appearance",
         section: Section::General,
@@ -77,6 +77,15 @@ pub const ROWS: [Row; 20] = [
         detail: "",
         words: "shortcut hotkey keyboard key command palette",
         control: Control::Shortcut,
+    },
+    Row {
+        id: "setting-menu-bar-practice",
+        section: Section::General,
+        group: APP,
+        name: "Practice in the menu bar",
+        detail: "One question in the menu while arms work. Click it to start a flash round.",
+        words: "tray icon status item menu question quiz learning",
+        control: Control::Pictures(Picker::MenuBarPractice),
     },
     Row {
         id: "setting-light-syntax-theme",

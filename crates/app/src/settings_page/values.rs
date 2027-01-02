@@ -10,12 +10,14 @@ use crate::editor::ghost_prediction::setting as ghost_prediction;
 use crate::editor::language_server::completion::setting as completion;
 use crate::editor::language_server::line_details::setting as line_details;
 use crate::flash_round;
+use crate::menu_bar::setting as menu_bar_practice;
 use crate::on_off::{self, OnOff};
 use crate::practice_page::DRILLS_SETTING;
 use crate::settings_page::labels;
 use crate::settings_page::pictures::Picture;
 use crate::settings_page::pictures::editor::Example;
 use crate::settings_page::pictures::flash_round::Round;
+use crate::settings_page::pictures::menu_bar::MenuPicture;
 use crate::settings_page::pictures::no_ai_drill::Shelf;
 use crate::settings_page::pictures::window::Looks;
 use crate::theme;
@@ -56,6 +58,7 @@ const OFF: &str = "off";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Picker {
     Appearance,
+    MenuBarPractice,
     LightSyntaxTheme,
     DarkSyntaxTheme,
     Completion,
@@ -107,6 +110,7 @@ impl Picker {
     pub fn id(self) -> &'static str {
         match self {
             Picker::Appearance => "pick-appearance",
+            Picker::MenuBarPractice => "pick-menu-bar-practice",
             Picker::LightSyntaxTheme => "pick-light-syntax-theme",
             Picker::DarkSyntaxTheme => "pick-dark-syntax-theme",
             Picker::Completion => "pick-completion",
@@ -122,6 +126,7 @@ impl Picker {
     pub fn key(self) -> KeyPath {
         match self {
             Picker::Appearance => key(&[appearance::SETTING]),
+            Picker::MenuBarPractice => menu_bar_practice::key(),
             Picker::LightSyntaxTheme => key(&[syntax_themes::SETTING, "light"]),
             Picker::DarkSyntaxTheme => key(&[syntax_themes::SETTING, "dark"]),
             Picker::Completion => key(&[completion::SETTING]),
@@ -149,6 +154,10 @@ impl Picker {
                 Picture::FlashRound(Round::Never),
                 Picture::FlashRound(Round::Offered),
             ),
+            Picker::MenuBarPractice => off_and_on(
+                Picture::MenuBar(MenuPicture::WithoutPractice),
+                Picture::MenuBar(MenuPicture::WithPractice),
+            ),
             Picker::GhostPrediction => lines_off_and_on(Example::NoGhost, Example::Ghost),
             Picker::NoAiDrills => off_and_on(
                 Picture::NoAiDrill(Shelf::WithoutDrills),
@@ -168,7 +177,9 @@ impl Picker {
             Picker::LightSyntaxTheme => syntax_theme(ThemeMode::Light, value, cx),
             Picker::DarkSyntaxTheme => syntax_theme(ThemeMode::Dark, value, cx),
             Picker::InlayHints | Picker::SemanticColors | Picker::NoAiDrills => is_on(value, false),
-            Picker::FlashRounds | Picker::GhostPrediction => is_on(value, true),
+            Picker::MenuBarPractice | Picker::FlashRounds | Picker::GhostPrediction => {
+                is_on(value, true)
+            }
         }
     }
 }

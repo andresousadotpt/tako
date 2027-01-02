@@ -22,7 +22,7 @@ const OTHER: &str = "other";
 const ARM: &str = "writer-1";
 const API: &str = "github.com/acme/api";
 
-fn choice_item(name: &str) -> Value {
+pub(super) fn choice_item(name: &str) -> Value {
     json!({"item": {
         "item": {"repo": API, "name": name}, "format": "trace",
         "question": "How many times does sleep() run?", "code": "sleep(1)", "error": null,

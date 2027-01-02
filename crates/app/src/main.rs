@@ -42,6 +42,7 @@ mod main_area;
 mod markdown;
 mod marked_lines;
 mod measure;
+mod menu_bar;
 mod menus;
 mod message_card;
 mod message_log;
@@ -102,7 +103,6 @@ mod theme;
 mod thread_rows;
 mod tool_title;
 mod transcript_view;
-mod tray;
 mod trust;
 mod unlisted_changes;
 mod why_lines;
@@ -192,7 +192,7 @@ fn main() -> ExitCode {
             }
         }
         shell::ask_before_macos_quits_tako(cx);
-        if let Err(error) = tray::add(cx) {
+        if let Err(error) = menu_bar::add(cx) {
             eprintln!("tako-app: can't add the menu bar item: {error}");
         }
         if !launch.background && launch.measure_start != Some(StartMeasure::NoDraw) {

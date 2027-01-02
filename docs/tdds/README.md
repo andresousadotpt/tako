@@ -41,4 +41,4 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 | [0031](0031-schedules.md)         | Schedules: when a script is due, its runs and logs, repo schedules that start off, and the Schedules page                                          | Done     |
 | [0032](0032-bots-page.md)         | The Bots page: the list, the chat with a bot, its runs and memory, a new bot, and its settings                                                     | Done     |
 | [0033](0033-notifier.md)          | The notifier: which events post a macOS notification, how the helper app runs, and what a click opens                                              | Accepted |
-| [0034](0034-menu-bar.md)          | The menu bar item: what needs you, what works, and one practice item, as a plain macOS menu                                                        | Accepted |
+| [0034](0034-menu-bar.md)          | The menu bar item: what needs you, what works, and one practice item, as a plain macOS menu                                                        | Done     |

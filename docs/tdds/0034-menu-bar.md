@@ -1,6 +1,6 @@
 # 0034 The menu bar item
 
-**Status:** Accepted · 2027-01-02
+**Status:** Done · 2027-01-02
 
 ## Context
 
@@ -8,7 +8,7 @@ tako works for you while you use another app. This TDD plans the menu of the [me
 
 The item is there already, with **Open tako** and **Stop all and quit**. It follows [ADR 0002](../adrs/0002-process-model.md) (the app owns it) and [ADR 0006](../adrs/0006-system.md) (`tray-icon` and `muda`, a plain menu with no popover).
 
-[Screen 278](../../design/previews/delegate-to-a-bot/278-menu-bar.png) shows the menu. It takes the place of the card in [screen 5](../../design/previews/delegate-to-a-bot/5-menu-bar.png), which macOS can't draw as a menu. The setting's row is in [screen 28](../../design/previews/repos-and-settings/28-general.png).
+[Screen 278](../../design/previews/delegate-to-a-bot/278-menu-bar.png) shows the menu. It takes the place of the card in [screen 5](../../design/previews/delegate-to-a-bot/5-menu-bar.png), which macOS can't draw as a menu. [Screen 279](../../design/previews/repos-and-settings/279-menu-bar-practice.png) shows the setting's row.
 
 ## Goals
 
@@ -58,21 +58,24 @@ tako's logo, and one dot for each session or bot that works, up to five. An oran
 ### The practice item
 
 - **It follows the rules of a flash round:** the same items, never a new one, and at most 20 a day ([TDD 0026](0026-flash-rounds.md#which-items-fit)). The app gets it with `practice.quick_item`.
-- **A click** opens tako on a session whose arms work, and the round starts with that item. If the session asks you something first, the round waits behind the question, as always.
+- **A click** opens tako on a session whose arms work, and a round of that one item starts. If the session asks you something first, the round waits behind the question, as always.
 - **It isn't an offer,** so it doesn't start the hour between two offers.
 - **The setting** is **Practice in the menu bar**, `menu_bar_practice` in `settings.yaml`. It's on by default.
 
 ### Parts
 
-| Part                 | Its job                                                                                        |
-| -------------------- | ---------------------------------------------------------------------------------------------- |
-| `menu_bar/model.rs`  | Turns sessions, bots, schedules, and the item into lines and dots. No macOS, no drawing        |
-| `menu_bar/source.rs` | Reads the lists from `takod` when one changes. It works with the window closed                 |
-| `menu_bar/draw.rs`   | Makes the `muda` menu from the model: headers, dots, and the gray text on the right            |
-| `menu_bar/click.rs`  | Opens the place of a line, with the same code as a click on a [notification](0033-notifier.md) |
+| Part                           | Its job                                                                                        |
+| ------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `menu_bar/model.rs`            | Turns sessions, bots, schedules, and the item into lines and dots. No macOS, no drawing        |
+| `menu_bar/source.rs`           | Reads the lists from `takod` when one changes. It works with the window closed                 |
+| `menu_bar/draw.rs`             | Makes the `muda` menu from the model: headers, dots, and the gray text on the right            |
+| `menu_bar/click.rs`            | Opens the place of a line, with the same code as a click on a [notification](0033-notifier.md) |
+| `menu_bar/setting.rs`          | Reads `menu_bar_practice`                                                                      |
+| `menu_text` in `tako-platform` | The text of a line for AppKit: its dot, its title, and the gray text at the right              |
 
 - **No new message.** The app has `bot.changed`, `schedule.changed`, and the events of each session.
 - **The app makes a new menu only when the model changed,** and at most once a second.
+- **The app reads each open session once,** since `session.list` doesn't say what its arms do. After that, events keep it up to date.
 - **An open menu stays as it is.** macOS shows the new one the next time you open it. If the thing you click is gone by then, tako opens its page.
 
 ### Errors
@@ -95,21 +98,21 @@ tako's logo, and one dot for each session or bot that works, up to five. An oran
 
 ## Checks
 
-- **Speed:** the model for 200 sessions and 20 bots takes under 1 ms. Nothing runs while nothing changes.
+- **Speed:** the model for 200 sessions and 20 bots takes under 1 ms. It took 0.34 ms in a debug build on 2027-01-02. Nothing runs while nothing changes.
 - **Security and privacy:** the menu starts and allows nothing. **Stop all and quit** is its only action. Anyone who sees your screen can read an open menu, like the sidebar.
 - **Tests:**
     - **Unit:** each line, the order, the limit of five, the cut text, the dots, and "the same as before".
     - **UI:** a click on each kind of line opens its place, with the window open and closed. The setting takes the practice line away. No timer is left.
-    - **End to end:** a real `takod` with a stuck bot gives the line. **Stop all and quit** leaves no arm, bot, or `takod`.
+    - **End to end:** a real `takod` with a failed bot gives the line. **Stop all and quit** leaves no arm, bot, or `takod`.
     - **What no test can cover:** how macOS draws the menu. You look at it once, next to screen 278.
 
 ## Plan
 
-1. **The model and its source,** and the menu with **Needs you** and **Working**.
-2. **Clicks** that open each place.
-3. **The dots** next to the icon.
-4. **The practice item** and its setting.
-5. **A side-by-side check** against screen 278, in light and dark.
+1. **The model and its source,** and the menu with **Needs you** and **Working**. Done.
+2. **Clicks** that open each place. Done.
+3. **The dots** next to the icon. Done.
+4. **The practice item** and its setting. Done.
+5. **A side-by-side check** against screen 278, in light and dark. Done for the lines and the dots, drawn without a menu.
 
 ## Open
 
@@ -119,6 +122,7 @@ What @andresousadotpt decided on 2027-01-02:
 
 - **[Screen 278](../../design/previews/delegate-to-a-bot/278-menu-bar.png)** shows how the menu looks.
 - **A click on a permission opens the session.** You answer there, not in the menu.
+- **[Screen 279](../../design/previews/repos-and-settings/279-menu-bar-practice.png)** shows the row in Settings.
 
 ## Sources
 

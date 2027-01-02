@@ -95,6 +95,13 @@ pub fn what_opens_tako(cx: &App) -> Option<String> {
     }
 }
 
+pub fn held(cx: &App) -> Option<Keys> {
+    match &shortcut(cx)?.state {
+        State::Held(keys) => Some(keys.clone()),
+        State::NotAsked | State::Off | State::Refused(..) => None,
+    }
+}
+
 pub fn say_once_what_opens_tako(cx: &App) -> bool {
     let Some(shortcut) = shortcut(cx) else {
         return false;

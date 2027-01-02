@@ -123,6 +123,21 @@ impl EventEmitter<QuietMoment> for FlashRound {}
 impl EventEmitter<BackToTheComposer> for FlashRound {}
 
 impl Round {
+    fn new(session: SessionId, total: usize, item: PracticeItem) -> Round {
+        Round {
+            session,
+            total,
+            place: 1,
+            seen: vec![item.item.clone()],
+            arms_are_done: false,
+            item,
+            step: Step::Open(Open::default()),
+            popover: None,
+            source: None,
+            watch: Stopwatch::default(),
+        }
+    }
+
     fn is_for(&self, item: &ItemRef) -> bool {
         self.item.item == *item
     }
@@ -344,21 +359,31 @@ impl FlashRound {
                 self.focus.focus(window, cx);
             }
         } else if let Some(offer) = self.offer.take() {
-            self.round = Some(Round {
-                session: offer.session,
-                total: offer.items,
-                place: 1,
-                seen: vec![item.item.clone()],
-                arms_are_done: false,
-                item,
-                step: Step::Open(Open::default()),
-                popover: None,
-                source: None,
-                watch: Stopwatch::default(),
-            });
-            if self.is_shown() {
-                self.focus.focus(window, cx);
-            }
+            self.begins(Round::new(offer.session, offer.items, item), window, cx);
+        }
+        cx.notify();
+    }
+
+    pub fn starts_with(
+        &mut self,
+        session: &SessionId,
+        item: PracticeItem,
+        window: &mut Window,
+        cx: &mut Context<FlashRound>,
+    ) {
+        let own = self.round.as_ref();
+        if own.is_none_or(|round| round.session != *session || round.arms_are_done) {
+            self.offer = None;
+            self.getting = None;
+            self.going_on = None;
+            self.begins(Round::new(session.clone(), 1, item), window, cx);
+        }
+    }
+
+    fn begins(&mut self, round: Round, window: &mut Window, cx: &mut Context<FlashRound>) {
+        self.round = Some(round);
+        if self.is_shown() {
+            self.focus.focus(window, cx);
         }
         cx.notify();
     }
