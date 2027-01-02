@@ -947,6 +947,11 @@ impl Takod for FakeTakod {
         self.answer(method::BOT_DELETE, json!({ "bot": bot }), || Ok(Empty {}))
     }
 
+    fn set_secret(&self, name: &str, secret: &str) -> Result<Empty, CallError> {
+        let params = json!({"name": name, "value": secret});
+        self.answer(method::SECRET_SET, params, || Ok(Empty {}))
+    }
+
     fn check_sandbox(&self) -> Result<SandboxCheck, CallError> {
         self.answer(method::SANDBOX_CHECK, Value::Null, || {
             Ok(SandboxCheck::Ready)

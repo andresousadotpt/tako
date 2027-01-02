@@ -1,3 +1,4 @@
+use std::io;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -7,6 +8,8 @@ use crate::agent::PermissionMode;
 use crate::client::{CallError, Client};
 use crate::method;
 use crate::types::Empty;
+
+const SECRET_BYTES: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -107,6 +110,12 @@ pub struct ForgetFactParams {
     pub fact: String,
 }
 
+pub fn new_webhook_secret() -> io::Result<String> {
+    let mut bytes = [0u8; SECRET_BYTES];
+    getrandom::fill(&mut bytes).map_err(io::Error::other)?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
 impl Client {
     pub fn add_bot(&self, params: &BotAddParams) -> Result<BotAdded, CallError> {
         self.call_as_app(method::BOT_ADD, params)
@@ -126,5 +135,17 @@ impl Client {
 
     pub fn forget_bot_fact(&self, params: &ForgetFactParams) -> Result<Empty, CallError> {
         self.call_as_app(method::BOT_MEMORY_FORGET, params)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_secrets_are_never_the_same() {
+        let (one, other) = (new_webhook_secret().unwrap(), new_webhook_secret().unwrap());
+        assert_eq!(one.len(), 2 * SECRET_BYTES);
+        assert_ne!(one, other);
     }
 }

@@ -212,7 +212,7 @@ fn a_bot_that_was_deleted_leaves_the_page(cx: &mut TestAppContext) {
     assert!(!harness.is_on_screen("bot-pr-watcher", cx));
     assert!(harness.is_on_screen("goal-card", cx));
     changed(&harness, Vec::new(), cx);
-    assert!(harness.is_on_screen("empty-state", cx));
+    assert!(harness.is_on_screen("no-bots-yet", cx));
 }
 
 #[gpui::test]

@@ -42,6 +42,7 @@ mod attach;
 mod blank;
 mod bots_chat;
 mod bots_memory;
+mod bots_new;
 mod bots_page;
 mod bots_runs;
 mod brain_map;

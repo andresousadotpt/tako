@@ -369,7 +369,7 @@ fn a_new_schedule_can_go_in_a_repo(cx: &mut TestAppContext) {
     let harness = open(takod, cx);
     harness.click("new-schedule", cx);
     harness.click("every-hour", cx);
-    assert!(!harness.is_on_screen("time-of-a-schedule", cx));
+    assert!(!harness.is_on_screen("time-of-day", cx));
     type_in(&harness, "name-of-a-schedule", "tests", cx);
     type_in(&harness, "command-of-a-schedule", "make test", cx);
     harness.click("place-of-a-schedule", cx);
@@ -393,7 +393,7 @@ fn a_cron_line_that_tako_cant_read_stops_the_new_schedule(cx: &mut TestAppContex
         method::SCHEDULE_READ_CRON,
         json!({"wrong": {"message": "tako can't read \"8\". A day of the week is 0 to 7."}}),
     );
-    type_in(&harness, "cron-of-a-schedule", "0 9 * * 8", cx);
+    type_in(&harness, "cron-line", "0 9 * * 8", cx);
     assert!(harness.is_on_screen("wrong-cron-line", cx));
     harness.click("create-the-schedule", cx);
     assert_eq!(harness.calls_to(method::SCHEDULE_ADD), 0);

@@ -43,7 +43,9 @@ pub fn several_lines(
     cx: &App,
 ) -> Div {
     let has_focus = input.focus_handle(cx).is_focused(window);
-    let input = Textarea::new(input).appearance(false);
+    let input = Textarea::new(input)
+        .appearance(false)
+        .text_role(TextRole::Body, cx);
     text_box(id, has_focus, cx).child(div().flex_1().min_w_0().child(input))
 }
 

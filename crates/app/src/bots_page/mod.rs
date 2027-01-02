@@ -1,14 +1,18 @@
 mod chat;
+mod connect;
+mod empty;
 mod goal;
 pub mod labels;
 mod line;
 mod list;
 mod memory;
 mod menu;
+mod new;
 mod runs;
 #[cfg(test)]
 pub mod samples;
 mod tabs;
+mod trigger;
 mod trouble;
 mod view;
 
@@ -23,8 +27,10 @@ use tako_protocol::bot::{Bot, BotId, BotList, BotRunState, SandboxCheck};
 use tako_protocol::storage::RepoId;
 
 use self::chat::Chat;
+use self::connect::Steps;
 use self::memory::Memory;
 use self::menu::BotMenu;
+use self::new::NewBot;
 use self::runs::Runs;
 use self::tabs::BotTab;
 use crate::arms_page::not_trusted::ReviewTheRepo;
@@ -63,6 +69,8 @@ pub struct BotsPage {
     runs: Runs,
     memory: Memory,
     reviews_memory: bool,
+    form: Option<NewBot>,
+    steps: Option<Steps>,
     is_open: bool,
     reading: Task<()>,
     checking_the_sandbox: Task<()>,
@@ -109,6 +117,8 @@ impl BotsPage {
             runs: Runs::default(),
             memory: Memory::default(),
             reviews_memory: false,
+            form: None,
+            steps: None,
             is_open: false,
             reading: Task::ready(()),
             checking_the_sandbox: Task::ready(()),
@@ -139,6 +149,8 @@ impl BotsPage {
         self.ask_error = None;
         self.menu = None;
         self.reviews_memory = false;
+        self.form = None;
+        self.steps = None;
         self.memory.close();
         self.ticking = Task::ready(());
     }
@@ -210,6 +222,7 @@ impl BotsPage {
                 self.follow_the_run(cx);
                 self.read_the_runs(cx);
                 self.read_memory(cx);
+                self.save_the_new_secret(cx);
                 self.tick_while_one_works(cx);
             }
             Err(CallError::Closed) => {}
@@ -351,6 +364,15 @@ impl BotsPage {
                 }
                 "open the menu" => self.open_menu(menu::WhichMenu::More, window, cx),
                 "show the runs" => self.show_tab(BotTab::Runs, cx),
+                "open the inbox idea" => self.open_the_form(Some(&empty::IDEAS[1]), window, cx),
+                "show the steps" => {
+                    let bot = self.selected.clone().expect("no bot is open");
+                    self.show_the_steps(bot, connect::Secret::New, window, cx);
+                }
+                _ if does.starts_with("fill in ") => {
+                    let what = does.trim_start_matches("fill in ");
+                    self.fill_the_form_for_a_preview(what, window, cx);
+                }
                 "show the memory" => self.show_tab(BotTab::Memory, cx),
                 "review the facts" => self.open_the_review(cx),
                 "write your words" => self.write_about_the_first(window, cx),

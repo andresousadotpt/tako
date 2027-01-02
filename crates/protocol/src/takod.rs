@@ -207,6 +207,7 @@ pub trait Takod: Send + Sync {
     fn save_bot(&self, params: &BotSaveParams) -> Result<BotSaved, CallError>;
     fn set_bot_face(&self, params: &BotSetFaceParams) -> Result<BotSaved, CallError>;
     fn delete_bot(&self, bot: &BotId) -> Result<Empty, CallError>;
+    fn set_secret(&self, name: &str, secret: &str) -> Result<Empty, CallError>;
     fn check_sandbox(&self) -> Result<SandboxCheck, CallError>;
     fn list_schedules(&self) -> Result<ScheduleList, CallError>;
     fn list_schedule_runs(&self, params: &ScheduleParams) -> Result<ScheduleRuns, CallError>;
@@ -747,6 +748,10 @@ impl Takod for Client {
 
     fn delete_bot(&self, bot: &BotId) -> Result<Empty, CallError> {
         Client::delete_bot(self, bot)
+    }
+
+    fn set_secret(&self, name: &str, secret: &str) -> Result<Empty, CallError> {
+        Client::set_secret(self, name, secret)
     }
 
     fn check_sandbox(&self) -> Result<SandboxCheck, CallError> {

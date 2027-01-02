@@ -1,13 +1,13 @@
 use std::ffi::OsStr;
+use std::io;
 
 use tako_protocol::bot::BotWebhook;
+use tako_protocol::bot::setup::new_webhook_secret;
 
 use super::run::{pick, say};
 use crate::Cli;
 use crate::connect::{connect, say_hello};
 use crate::failure::Failure;
-
-const SECRET_BYTES: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Secret {
@@ -27,7 +27,7 @@ pub fn show(cli: &mut Cli, name: &OsStr, secret: Secret) -> Result<(), Failure> 
     };
     let new = match secret {
         Secret::Keep if webhook.has_secret => None,
-        _ => Some(new_secret()?),
+        _ => Some(new_webhook_secret().map_err(cant_make_one)?),
     };
     if let Some(new) = &new {
         client.set_secret(&webhook.secret, new)?;
@@ -35,11 +35,8 @@ pub fn show(cli: &mut Cli, name: &OsStr, secret: Secret) -> Result<(), Failure> 
     say(cli, &how_to_set_up(name, webhook, new.as_deref()))
 }
 
-fn new_secret() -> Result<String, Failure> {
-    let mut bytes = [0u8; SECRET_BYTES];
-    getrandom::fill(&mut bytes)
-        .map_err(|error| Failure::new(format!("Can't make a secret: {error}")))?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+fn cant_make_one(error: io::Error) -> Failure {
+    Failure::new(format!("Can't make a secret: {error}"))
 }
 
 fn how_to_set_up(name: &str, webhook: &BotWebhook, new_secret: Option<&str>) -> String {
@@ -87,12 +84,5 @@ mod tests {
             ..webhook()
         };
         assert!(how_to_set_up("triage", &blocked, None).contains("\nPort 47130 is in use.\n"));
-    }
-
-    #[test]
-    fn two_secrets_are_never_the_same() {
-        let (one, other) = (new_secret().unwrap(), new_secret().unwrap());
-        assert_eq!(one.len(), 2 * SECRET_BYTES);
-        assert_ne!(one, other);
     }
 }

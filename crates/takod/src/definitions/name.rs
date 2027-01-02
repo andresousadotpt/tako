@@ -1,10 +1,12 @@
 use std::path::Path;
 
+use tako_protocol::definition::is_a_name;
+
 const MOST_SHOWN_CHARS: usize = 40;
 const NAMES_TAKO_USES: [&str; 2] = ["local", "folder"];
 
 pub fn check(name: &str) -> Result<(), String> {
-    if is_kebab_case(name) {
+    if is_a_name(name) {
         return Ok(());
     }
     Err(format!(
@@ -57,15 +59,6 @@ pub fn of_file(path: &Path) -> String {
     path.file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
         .unwrap_or_default()
-}
-
-fn is_kebab_case(name: &str) -> bool {
-    name.split('-').all(|part| {
-        !part.is_empty()
-            && part
-                .chars()
-                .all(|char| char.is_ascii_lowercase() || char.is_ascii_digit())
-    })
 }
 
 #[cfg(test)]

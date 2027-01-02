@@ -2,7 +2,7 @@ use std::env;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, Context, Div, InteractiveElement, IntoElement, ParentElement, Render,
+    Context, Div, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 use tako_protocol::bot::{Bot, BotContent};
@@ -11,10 +11,8 @@ use tako_protocol::storage::FileError;
 use super::list::face_of;
 use super::tabs::BotTab;
 use super::{BotsPage, InANarrowWindow, labels};
-use crate::main_area::empty_state;
-use crate::pages::Page;
 use crate::parts::face::face;
-use crate::pull_requests::draw::blue_text;
+use crate::pull_requests::draw::{blue_text, other_button};
 use crate::session_view::is_narrow;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -43,12 +41,15 @@ impl Render for BotsPage {
             return page;
         };
         if list.bots.is_empty() && list.not_trusted.is_empty() {
-            let empty = Page::Bots.empty_state();
-            return page.children(empty.map(|empty| empty_state(&empty, cx)));
+            return page
+                .child(self.no_bots_yet(cx))
+                .children(self.form_dialog(window, cx));
         }
         if self.reviews_memory {
             return page.child(self.review_page(narrow, window, cx));
         }
+        let dialog = self.form_dialog(window, cx);
+        let dialog = dialog.or_else(|| self.steps_dialog(window, cx));
         let shows_the_list = !narrow || self.narrow == InANarrowWindow::TheList;
         let shows_the_bot = !narrow || self.narrow == InANarrowWindow::TheBot;
         let bot = self.selected_bot().filter(|_| shows_the_bot);
@@ -69,10 +70,13 @@ impl Render for BotsPage {
             .child(self.list(list, cx));
         page.children(shows_the_list.then_some(column))
             .children(bot.map(|bot| self.bot(bot, narrow, composer, window, cx)))
+            .children(dialog)
     }
 }
 
-fn list_header(cx: &App) -> Div {
+fn list_header(cx: &Context<BotsPage>) -> Div {
+    let new = other_button("new-bot", labels::PLUS_NEW_BOT, cx)
+        .on_click(cx.listener(|page, _, window, cx| page.open_the_form(None, window, cx)));
     div()
         .flex()
         .flex_none()
@@ -86,6 +90,7 @@ fn list_header(cx: &App) -> Div {
                 .text_color(hsla(cx.palette().text))
                 .child(labels::TITLE),
         )
+        .child(new)
 }
 
 impl BotsPage {

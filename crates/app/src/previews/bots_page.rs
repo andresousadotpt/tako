@@ -1,5 +1,6 @@
 mod chat;
 mod memory;
+mod new;
 mod runs;
 
 use super::*;

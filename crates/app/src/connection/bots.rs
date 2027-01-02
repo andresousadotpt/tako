@@ -7,7 +7,7 @@ use tako_protocol::bot::{
 use tako_protocol::types::Empty;
 use tako_protocol::types::SessionId;
 
-use tako_protocol::bot::setup::{ChangeFactParams, ForgetFactParams};
+use tako_protocol::bot::setup::{BotAddParams, BotAdded, ChangeFactParams, ForgetFactParams};
 
 use super::Connection;
 
@@ -20,6 +20,19 @@ impl Connection {
 
     pub fn run_bot(&self, bot: BotId, cx: &mut Context<Connection>) -> Answer<BotStarted> {
         self.call(cx, move |takod| takod.run_bot(&bot))
+    }
+
+    pub fn add_bot(&self, bot: BotAddParams, cx: &mut Context<Connection>) -> Answer<BotAdded> {
+        self.call(cx, move |takod| takod.add_bot(&bot))
+    }
+
+    pub fn set_secret(
+        &self,
+        name: String,
+        secret: String,
+        cx: &mut Context<Connection>,
+    ) -> Answer<Empty> {
+        self.call(cx, move |takod| takod.set_secret(&name, &secret))
     }
 
     pub fn list_bot_runs(&self, bot: BotId, cx: &mut Context<Connection>) -> Answer<BotRuns> {

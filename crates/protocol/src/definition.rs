@@ -8,6 +8,13 @@ use crate::error::RpcError;
 use crate::mcp_server::NameTakenData;
 use crate::method;
 
+pub fn is_a_name(name: &str) -> bool {
+    name.split('-').all(|part| {
+        let mut letters = part.chars();
+        !part.is_empty() && letters.all(|one| one.is_ascii_lowercase() || one.is_ascii_digit())
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "source")]
 pub enum DefinitionPlace {

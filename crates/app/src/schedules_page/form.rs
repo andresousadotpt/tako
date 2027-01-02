@@ -3,10 +3,8 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::input::Enter;
-use tako_protocol::schedule::CronRead;
-use tako_terminal::visible;
 
-use super::new::{Field, FormMenu, NewSchedule, When};
+use super::new::{Field, NewSchedule};
 use super::{SchedulesPage, labels};
 use crate::focus::stays_inside;
 use crate::parts::dialog::dialog_box;
@@ -15,13 +13,11 @@ use crate::parts::field::{FIELD_HEIGHT, labeled, one_line};
 use crate::parts::menu::under_a_control_in_a_dialog;
 use crate::parts::question::from_anywhere;
 use crate::parts::repo_badge::{BadgeSize, name_of_repo, repo_badge};
-use crate::parts::segments::{segment, segments};
 use crate::pull_requests::draw::{gray_button, main_button, note, other_button};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
 const WIDTH: f32 = 568.;
-const TIME_WIDTH: f32 = 66.;
 
 impl SchedulesPage {
     pub(super) fn form_dialog(
@@ -59,7 +55,8 @@ impl SchedulesPage {
             .track_focus(&form.focus)
             .on_action(cx.listener(|page, _: &Enter, window, cx| page.create(window, cx)))
             .on_key_down(cx.listener(|page, event: &KeyDownEvent, window, cx| {
-                let has_no_menu = page.form.as_ref().is_some_and(|form| form.menu.is_none());
+                let form = page.form.as_ref();
+                let has_no_menu = form.is_some_and(|form| !form.has_a_menu(cx));
                 if event.keystroke.key == "escape" && has_no_menu {
                     cx.stop_propagation();
                     page.close_the_form(window, cx);
@@ -68,76 +65,15 @@ impl SchedulesPage {
             .child(head)
             .child(name.children(trouble(form, Field::Name, cx)))
             .child(command.children(trouble(form, Field::Command, cx)))
-            .child(self.when_fields(form, window, cx))
+            .child(self.when_fields(form, cx))
             .child(self.where_fields(form, window, cx))
             .children(trouble(form, Field::Whole, cx))
             .child(answers(form, cx));
         Some(from_anywhere("schedule-form-scrim", dialog, window, cx))
     }
 
-    fn when_fields(&self, form: &NewSchedule, window: &Window, cx: &Context<SchedulesPage>) -> Div {
-        let each = When::ALL.map(|when| {
-            segment(when.id(), when.label(), form.when == when, cx)
-                .on_click(cx.listener(move |page, _, _, cx| page.pick_when(when, cx)))
-        });
-        let segments = segments(each, cx);
-        let word = |word: &'static str| note(word, cx.palette().muted, cx).flex_none();
-        let time = || {
-            one_line("time-of-a-schedule", &form.time, TextRole::Mono, window, cx)
-                .flex_none()
-                .w(px(TIME_WIDTH))
-        };
-        let row = div().flex().items_center().gap(px(8.)).child(segments);
-        let row = match form.when {
-            When::Hour => row,
-            When::Day => row.child(word(labels::AT)).child(time()),
-            When::Week => row
-                .child(word(labels::ON))
-                .child(self.day_dropdown(form, cx))
-                .child(word(labels::AT))
-                .child(time()),
-            When::Cron => row.child(
-                one_line("cron-of-a-schedule", &form.cron, TextRole::Mono, window, cx).flex_1(),
-            ),
-        };
-        labeled(labels::WHEN, row, cx)
-            .children(self.what_tako_reads(form, cx))
-            .children(trouble(form, Field::When, cx))
-    }
-
-    fn what_tako_reads(&self, form: &NewSchedule, cx: &App) -> Option<Div> {
-        let palette = cx.palette();
-        let (id, text, color) = match form.read.as_ref()? {
-            CronRead::Runs { when, next } => (
-                "when-it-runs",
-                labels::when_it_runs(when, next, &self.now()),
-                palette.tako_blue_text,
-            ),
-            CronRead::Wrong { message } => ("wrong-cron-line", visible(message), palette.soon),
-        };
-        Some(note(text, color, cx).debug_selector(move || id.to_string()))
-    }
-
-    fn day_dropdown(&self, form: &NewSchedule, cx: &Context<SchedulesPage>) -> Div {
-        let day = labels::DAYS[form.weekday];
-        let button = dropdown("day-of-the-week", day, cx)
-            .debug_selector(|| "day-of-the-week".to_string())
-            .h(px(FIELD_HEIGHT));
-        let menu = match &form.menu {
-            Some(FormMenu::Days { menu, .. }) => Some(menu.clone()),
-            _ => None,
-        };
-        let button = match menu {
-            Some(_) => button,
-            None => {
-                button.on_click(cx.listener(|page, _, window, cx| page.open_the_days(window, cx)))
-            }
-        };
-        div()
-            .relative()
-            .flex_none()
-            .child(button)
-            .children(menu.map(|menu| under_a_control_in_a_dialog(menu, Anchor::TopLeft)))
+    fn when_fields(&self, form: &NewSchedule, cx: &Context<SchedulesPage>) -> Div {
+        labeled(labels::WHEN, form.times.clone(), cx).children(trouble(form, Field::When, cx))
     }
 
     fn where_fields(
@@ -183,10 +119,7 @@ impl SchedulesPage {
         let button = dropdown("place-of-a-schedule", shown, cx)
             .debug_selector(|| "place-of-a-schedule".to_string())
             .h(px(FIELD_HEIGHT));
-        let menu = match &form.menu {
-            Some(FormMenu::Places { menu, .. }) => Some(menu.clone()),
-            _ => None,
-        };
+        let menu = form.menu.as_ref().map(|open| open.menu.clone());
         let button = match menu {
             Some(_) => button,
             None => {

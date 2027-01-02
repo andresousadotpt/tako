@@ -40,25 +40,13 @@ pub const NAME: &str = "Name";
 pub const COMMAND: &str = "Command";
 pub const WHEN: &str = "When";
 pub const WHERE: &str = "Where";
-pub const ON: &str = "on";
-pub const AT: &str = "at";
 pub const ONLY_FOR_ME: &str = "Only for me";
 pub const RUNS_IN: &str = "~/.tako/schedules. It runs in";
 pub const SHARED_WITH_YOUR_TEAM: &str = ".tako/schedules, shared with your team";
 pub const HOME: &str = "~";
-pub const A_TIME_LOOKS_LIKE: &str = "A time looks like 09:00.";
 pub const NO_RUNS_YET: &str = "No runs yet.";
 pub const SHOW_ALL_RUNS: &str = "Show all runs";
 pub const RUNNING: &str = "Running";
-pub const DAYS: [&str; 7] = [
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-    "Sunday",
-];
 
 const LONGEST_REASON: usize = 200;
 const ERROR_PREFIX: &str = "error:";

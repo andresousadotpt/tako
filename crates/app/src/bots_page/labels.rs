@@ -38,6 +38,46 @@ pub const TRIES_AGAIN: &str = "tako tries again on its own.";
 pub const STARTS_ON_ITS_OWN: &str =
     "3 bots work at the same time. It starts on its own when one is done.";
 
+pub const PLUS_NEW_BOT: &str = "+ New bot";
+pub const NEW_BOT: &str = "New bot";
+pub const WHAT_A_BOT_DOES: &str =
+    "Give it a goal. It works until the job is done, and asks when it's stuck.";
+pub const WHAT_BOTS_ARE: &str =
+    "Assistants you give a goal. They work until the job is done, and ask when they're stuck.";
+pub const NO_BOTS_YET: &str = "No bots yet";
+pub const START_SMALL: &str = "Start with a small one. Pick an idea or write your own goal.";
+pub const WRITE_A_GOAL: &str = "Write a goal…";
+pub const NAME: &str = "Name";
+pub const WHAT_STARTS_IT: &str = "What starts it";
+pub const WHERE: &str = "Where";
+pub const ONLY_FOR_ME: &str = "Only for me";
+pub const SHARED_WITH_YOUR_TEAM: &str = ".tako/bots, shared with your team";
+pub const IT_WORKS_IN: &str = "It works in";
+pub const NO_REPO: &str = "no repo";
+pub const PLUS_REPO: &str = "+ Repo";
+pub const REMOVE_THE_REPO: &str = "Remove the repo";
+pub const PICK_A_REPO: &str = "Pick a repo. The bot watches your PRs there.";
+pub const CANCEL: &str = "Cancel";
+pub const CREATE: &str = "Create";
+pub const WHAT_A_NAME_IS: &str =
+    "A name has small letters, digits, and single hyphens, like pr-watcher.";
+pub const SECRET_SHOWS_ONCE: &str =
+    "The secret shows only once. tako keeps it in your Mac's Keychain.";
+pub const WAITS_FOR_THE_ADDRESS: &str = "tako makes the address…";
+pub const POINT_YOUR_TUNNEL: &str = "Point your tunnel at this address on your Mac";
+pub const ADD_A_WEBHOOK: &str =
+    "In GitHub, add a webhook with your tunnel's address and this secret";
+pub const WHERE_ON_GITHUB: &str = "Settings › Webhooks › Add webhook. Content type: application/json. Keep the path of the address.";
+pub const SAVES_THE_SECRET: &str = "tako makes a secret…";
+pub const CANT_SHOW_IT_AGAIN: &str =
+    "tako can't show it again. A new one replaces it, so enter the new one on GitHub too.";
+pub const NEW_SECRET: &str = "New secret";
+pub const COPY: &str = "Copy";
+pub const OPEN_GITHUB: &str = "Open GitHub";
+pub const DONE: &str = "Done";
+pub const WAITS_FOR_GITHUB: &str = "Waits for GitHub's test";
+pub const COMES_WHEN_YOU_SAVE: &str = "It comes when you save the webhook.";
+
 pub const CHAT: &str = "Chat";
 pub const RUNS: &str = "Runs";
 pub const MEMORY: &str = "Memory";
@@ -194,6 +234,29 @@ pub fn the_first_run(trigger: &BotTrigger, now: &ZonedDateTime) -> String {
         BotTrigger::Webhook { .. } => "The first one comes when GitHub sends an event.".to_string(),
     };
     format!("{first} Or start it now.")
+}
+
+pub fn name_is_taken(name: &str, repo: Option<&str>) -> String {
+    match repo {
+        Some(repo) => format!("{repo} has a bot named {name} already."),
+        None => format!("You have a bot named {name} in ~/.tako/bots already."),
+    }
+}
+
+pub fn connect(bot: &BotId) -> String {
+    format!("Connect {} to GitHub", visible(&bot.name))
+}
+
+pub fn pick_the_events(events: &str) -> String {
+    format!("Pick the same events: {events}")
+}
+
+pub fn github_reached(at: &str, now: &ZonedDateTime) -> String {
+    format!("GitHub reached tako {}", on_a_day(at, now))
+}
+
+pub fn cant_make_a_secret(why: &str) -> String {
+    format!("tako can't make a secret: {why}")
 }
 
 pub fn is_stuck(bot: &BotId) -> String {

@@ -31,6 +31,17 @@ A schedule runs no agent. For agent work at set times, give a bot a cron trigger
 - **Local only.** Bots run on your computer, in a sandbox: a bot writes only to its own worktree, and can't read your keys. tako commits its changes and pushes them only to `tako/` branches, then opens draft PRs. See [ADR 0014](../../adrs/0014-trust-sandbox.md).
 - **No learning gates.** tako doesn't ask you to predict or explain back.
 
+## Make a bot
+
+Click **+ New bot** on the **Bots** page:
+
+1. **Write its goal.** tako takes a name from it, and you can change it.
+2. **Pick what starts it:** your chat, set times, a change, or GitHub. A change is one of your pull requests, or a command that prints something new.
+3. **Pick where it lives.** "Only for me" keeps it in `~/.tako/bots`. Then pick the repo it works in, if it needs one. A repo shares it with your team, in `.tako/bots`.
+4. **Click Create.** The bot is on, in Ask mode: tako blocks what none of your rules allow, and its report lists it. It has no MCP servers.
+
+With no bots yet, the page shows three ideas. Each one fills in the form.
+
 ## Run a bot
 
 The **Bots** page in the sidebar lists your bots, with what each one does or waits for. Pick one to see its goal and what starts it. There you start, stop, or turn on a bot, and chat with it:
@@ -79,10 +90,10 @@ The first look only remembers what's there. `tako bot list` says when tako can't
 
 A bot with a webhook starts when GitHub sends one of its `events`, like a new issue. GitHub can't reach your Mac on its own, so you need a tunnel, like Tailscale Funnel or Cloudflare Tunnel:
 
-1. Run `tako bot webhook issue-triage`. It prints the address on your Mac, and the secret. tako shows the secret only once.
+1. Make the bot in tako. It shows the address on your Mac, and the secret. tako shows the secret only once. In a terminal, `tako bot webhook issue-triage` prints both.
 2. Point your tunnel at the address.
 3. In your GitHub repo, open **Settings › Webhooks › Add webhook**. Enter your tunnel's address with the same path, the secret, and `application/json` as the content type. Pick the same events as in the bot's file.
-4. GitHub sends a test. When it shows a green check, the bot is ready.
+4. GitHub sends a test. tako says when it came, and GitHub shows a green check.
 
 tako ignores everything that isn't signed with the secret. If the secret leaks, run `tako bot webhook issue-triage --new-secret`, and enter the new one on GitHub. To use another port than 47130, set `webhooks.port` in `settings.yaml`.
 

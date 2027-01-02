@@ -82,10 +82,10 @@ The sidebar says "1 stuck" in amber while a bot waits for you. Nothing else is c
 
 You write a goal, and check its name and what starts it. The rest gets the defaults of [ADR 0018](../adrs/0018-bot-files.md#bot-file), like Ask and no MCP servers.
 
-- **The name** comes from the goal's first words, until you type your own.
+- **The name** comes from the goal's first words, until you type your own. It leaves out small words, like "the".
 - **You made it, so it's on,** also in a repo. That's the same as for [schedules](0031-schedules.md#on-and-off).
 - **From GitHub** opens the three steps after **Create**. The app makes the secret, saves it with `secret.set`, and shows it once. It waits there for GitHub's test.
-- **The ideas** of screen 26 fill in the form. "Morning inbox" says that it needs an MCP server for your email.
+- **The ideas** of screen 26 fill in the form. "Morning inbox" says that it needs an MCP server for your email. "Watch my PRs" looks once a day, because a trigger on changes can't see that nothing happened.
 
 ### Settings
 
@@ -120,16 +120,20 @@ Only the app can send the last seven. So no arm or bot can give a bot more right
 
 ### Parts in the app
 
-| Part                     | Its job                                                                                        |
-| ------------------------ | ---------------------------------------------------------------------------------------------- |
-| `bots_page/`             | The list, the header, and the tabs. One file per tab. `line` picks what a bot says in the list |
-| `bots_page/runs/`        | The runs, and the bar above an older one                                                       |
-| `bots_page/chat/`        | The rows, the cards at the end of a run, what tako blocked, and the message box                |
-| `bots_page/new/`         | The form and the webhook's steps                                                               |
-| `bots_page/memory/`      | Waiting facts, what it knows, and the history. Screen 15 uses the same cards                   |
-| `entry_rows.rs`          | The rows of what an agent did, for a session's chat and a bot's chat                           |
-| `parts/segments.rs`      | The tabs of a bot, and when a new schedule starts                                              |
-| `schedules_page/form.rs` | Its **Every hour**, **Every day**, **Every week**, and **Cron** become a shared part           |
+| Part                 | Its job                                                                                        |
+| -------------------- | ---------------------------------------------------------------------------------------------- |
+| `bots_page/`         | The list, the header, and the tabs. One file per tab. `line` picks what a bot says in the list |
+| `bots_page/runs/`    | The runs, and the bar above an older one                                                       |
+| `bots_page/chat/`    | The rows, the cards at the end of a run, what tako blocked, and the message box                |
+| `bots_page/new/`     | The form of a new bot, with its name and where it lives                                        |
+| `bots_page/trigger/` | What starts a bot: you, set times, a change, or GitHub                                         |
+| `bots_page/connect/` | The webhook's steps, with its address and its secret                                           |
+| `bots_page/empty.rs` | The page with no bots, and its ideas                                                           |
+| `bots_page/memory/`  | Waiting facts, what it knows, and the history. Screen 15 uses the same cards                   |
+| `entry_rows.rs`      | The rows of what an agent did, for a session's chat and a bot's chat                           |
+| `parts/segments.rs`  | The tabs of a bot, and when a new schedule starts                                              |
+| `set_times.rs`       | **Every hour**, **Every day**, **Every week**, and **Cron**, for a schedule and a bot          |
+| `repo_place.rs`      | The repos you can pick, the last used one first                                                |
 
 ### Errors
 
@@ -170,7 +174,7 @@ Only the app can send the last seven. So no arm or bot can give a bot more right
 4. **The chat.** The rows, the cards at the end of a run, and your messages. Done, except for **Show the changes** (see [Open](#open)).
 5. **Runs.** Done, except for **Show the changes**.
 6. **Memory,** and **Memory to review** (#65). Done.
-7. **New bot,** the webhook's steps, and the page with no bots.
+7. **New bot,** the webhook's steps, and the page with no bots. Done.
 8. **Settings,** faces, and delete.
 9. **The side-by-side check** against the six screens, in light and dark, with `make previews`.
 
