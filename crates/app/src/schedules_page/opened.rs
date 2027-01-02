@@ -35,7 +35,7 @@ enum ShownRun {
 }
 
 impl Opened {
-    fn new(schedule: ScheduleId, runs: Vec<ScheduleRun>) -> Opened {
+    pub(super) fn new(schedule: ScheduleId, runs: Vec<ScheduleRun>) -> Opened {
         Opened {
             schedule,
             runs,

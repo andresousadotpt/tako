@@ -140,7 +140,7 @@ use tako_protocol::note::{
     WrittenBy,
 };
 use tako_protocol::notifier::{
-    About, AppInFrontParams, CanPost, NotificationButton, NotificationCanPostResult,
+    About, AppInFrontParams, AppShowParams, CanPost, NotificationButton, NotificationCanPostResult,
     NotificationClearParams, NotificationLevel, NotificationPostParams, NotificationPostResult,
 };
 use tako_protocol::permission::{
@@ -228,8 +228,8 @@ use tako_protocol::types::{
     ClientKind, Empty, GivenTitle, HelloParams, HelloResult, MismatchData, PullRequestsEnded,
     RunningCli, RunningTerminal, SecretCheckResult, SecretNameParams, SecretSetParams, SessionId,
     SessionListResult, SessionOpenParams, SessionOpenResult, SessionState, SessionStateChanged,
-    SessionSummary, SessionTitle, ShowSessionParams, Status, StopAllResult, StopReason, Stopping,
-    TerminalId, TitleFrom, WaitsFor,
+    SessionSummary, SessionTitle, Status, StopAllResult, StopReason, Stopping, TerminalId,
+    TitleFrom, WaitsFor,
 };
 use tako_protocol::usage::{
     ArmUsage, ArmUsageChanged, ContextUse, TokensUsed, UsageLogSumParams, UsageLogSumResult,
@@ -4461,13 +4461,15 @@ fn core_messages() -> Vec<(&'static str, String)> {
             ),
         ),
         (
-            "show-session-request",
+            "app-show-request",
             request(
-                method::APP_SHOW_SESSION,
-                Some(value(ShowSessionParams { session: session() })),
+                method::APP_SHOW,
+                Some(value(AppShowParams {
+                    about: About::Session(session()),
+                })),
             ),
         ),
-        ("show-session-result", result(Empty {})),
+        ("app-show-result", result(Empty {})),
         (
             "secret-set-request",
             request(

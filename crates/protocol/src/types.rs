@@ -226,11 +226,6 @@ pub struct SessionListResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ShowSessionParams {
-    pub session: SessionId,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InvalidParamsData {
     pub field: String,
 }

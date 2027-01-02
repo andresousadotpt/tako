@@ -98,6 +98,11 @@ pub struct NotificationCanPostResult {
     pub can_post: CanPost,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppShowParams {
+    pub about: About,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppInFrontParams {
     pub in_front: bool,

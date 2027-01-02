@@ -11,7 +11,8 @@ use serde_json::json;
 use tako::{Cli, EXIT_FAILED, EXIT_MISMATCH, EXIT_OK, NO_APP};
 use tako_integration::{TestTakod, next_request};
 use tako_protocol::home;
-use tako_protocol::types::{ClientKind, MismatchData, ShowSessionParams, StopReason};
+use tako_protocol::notifier::{About, AppShowParams};
+use tako_protocol::types::{ClientKind, MismatchData, SessionId, StopReason};
 use tako_protocol::{
     Client, LaunchError, Launcher, Message, Outcome, PROTOCOL, Response, RpcError, VERSION,
 };
@@ -119,12 +120,16 @@ impl Launcher for MissingApp {
     }
 }
 
-fn answer_show_session(app: Client) -> thread::JoinHandle<ShowSessionParams> {
+fn answer_show(app: Client) -> thread::JoinHandle<SessionId> {
     thread::spawn(move || {
         let request = next_request(&app);
         app.respond(request.id, Outcome::Success(json!({})))
             .unwrap();
-        serde_json::from_value(request.params.unwrap()).unwrap()
+        let shown: AppShowParams = serde_json::from_value(request.params.unwrap()).unwrap();
+        let About::Session(session) = shown.about else {
+            panic!("{shown:?}");
+        };
+        session
     })
 }
 
@@ -170,7 +175,7 @@ fn session_folders(takod: &TestTakod) -> Vec<PathBuf> {
 #[test]
 fn a_folder_opens_in_the_app() {
     let takod = TestTakod::start();
-    let shown = answer_show_session(takod.connect_as(ClientKind::App));
+    let shown = answer_show(takod.connect_as(ClientKind::App));
     let parent = tempfile::tempdir().unwrap();
     let folder = parent.path().join("api");
     fs::create_dir(&folder).unwrap();
@@ -178,7 +183,7 @@ fn a_folder_opens_in_the_app() {
     assert_eq!(printed.code, EXIT_OK, "{}", printed.errors);
     assert_eq!(printed.output, "");
     let shown = shown.join().unwrap();
-    assert_eq!(shown.session.0, "api");
+    assert_eq!(shown.0, "api");
     assert_eq!(
         session_folders(&takod),
         [fs::canonicalize(&folder).unwrap()]
@@ -188,11 +193,11 @@ fn a_folder_opens_in_the_app() {
 #[test]
 fn no_folder_opens_a_session_in_a_scratch_folder() {
     let takod = TestTakod::start();
-    let shown = answer_show_session(takod.connect_as(ClientKind::App));
+    let shown = answer_show(takod.connect_as(ClientKind::App));
     let printed = tako(takod.home(), None, &["--no-folder"]);
     assert_eq!(printed.code, EXIT_OK, "{}", printed.errors);
     let shown = shown.join().unwrap();
-    let scratch = takod.home().join("scratch").join(&shown.session.0);
+    let scratch = takod.home().join("scratch").join(&shown.0);
     assert!(scratch.is_dir());
     assert_eq!(session_folders(&takod), [scratch]);
 }

@@ -68,6 +68,7 @@ use crate::note::{
     DeletedNote, Note, NoteCreateParams, NoteFindLinksParams, NoteFindLinksResult, NoteId,
     NoteLinkParams, NoteListFiltersResult, NoteListParams, NoteListResult, NoteSaveAnswerParams,
 };
+use crate::notifier::AppInFrontParams;
 use crate::permission::{PermissionId, PermissionListResult};
 use crate::practice::{
     PracticeAnswerParams, PracticeAnswerResult, PracticeListResult, PracticeOfferParams,
@@ -215,6 +216,7 @@ pub trait Takod: Send + Sync {
     fn list_schedule_runs(&self, params: &ScheduleParams) -> Result<ScheduleRuns, CallError>;
     fn read_schedule_log(&self, params: &ScheduleRunParams) -> Result<ScheduleLog, CallError>;
     fn saw_schedule_run(&self, params: &ScheduleRunParams) -> Result<Empty, CallError>;
+    fn say_if_in_front(&self, params: &AppInFrontParams) -> Result<Empty, CallError>;
     fn run_schedule_now(&self, params: &ScheduleParams) -> Result<ScheduleStarted, CallError>;
     fn stop_schedule(&self, params: &ScheduleParams) -> Result<Empty, CallError>;
     fn set_schedule_on(&self, params: &ScheduleSetOnParams) -> Result<Empty, CallError>;
@@ -778,6 +780,10 @@ impl Takod for Client {
 
     fn saw_schedule_run(&self, params: &ScheduleRunParams) -> Result<Empty, CallError> {
         Client::saw_schedule_run(self, params)
+    }
+
+    fn say_if_in_front(&self, params: &AppInFrontParams) -> Result<Empty, CallError> {
+        Client::say_if_in_front(self, params)
     }
 
     fn run_schedule_now(&self, params: &ScheduleParams) -> Result<ScheduleStarted, CallError> {

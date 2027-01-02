@@ -70,6 +70,7 @@ mod messages;
 mod new_session;
 mod no_folder;
 mod notes_page;
+mod notifications;
 mod open_in_terminal;
 mod palette;
 mod permission_box;
@@ -343,9 +344,11 @@ fn show_session_selects_the_session_and_replies(cx: &mut TestAppContext) {
     let takod = FakeTakod::new();
     takod.set_sessions(vec![session("1", "/Users/example/repos/api")]);
     let harness = Harness::start_with(cx, takod, true);
-    harness
-        .takod
-        .ask_app(5, method::APP_SHOW_SESSION, Some(json!({"session": "1"})));
+    harness.takod.ask_app(
+        5,
+        method::APP_SHOW,
+        Some(json!({"about": {"session": "1"}})),
+    );
     cx.run_until_parked();
     assert_eq!(
         harness.selection(cx),
@@ -365,9 +368,11 @@ fn show_session_opens_the_window_again_after_cmd_w(cx: &mut TestAppContext) {
     let window = harness.window(cx);
     cx.simulate_keystrokes(window.into(), "cmd-w");
     cx.run_until_parked();
-    harness
-        .takod
-        .ask_app(5, method::APP_SHOW_SESSION, Some(json!({"session": "1"})));
+    harness.takod.ask_app(
+        5,
+        method::APP_SHOW,
+        Some(json!({"about": {"session": "1"}})),
+    );
     cx.run_until_parked();
     assert_eq!(
         harness.selection(cx),
@@ -380,10 +385,12 @@ fn show_session_opens_the_window_again_after_cmd_w(cx: &mut TestAppContext) {
 fn the_app_refuses_requests_it_doesnt_know(cx: &mut TestAppContext) {
     let harness = Harness::start(cx);
     harness.takod.ask_app(6, "app.dance", None);
-    harness.takod.ask_app(7, method::APP_SHOW_SESSION, None);
-    harness
-        .takod
-        .ask_app(8, method::APP_SHOW_SESSION, Some(json!({"session": "404"})));
+    harness.takod.ask_app(7, method::APP_SHOW, None);
+    harness.takod.ask_app(
+        8,
+        method::APP_SHOW,
+        Some(json!({"about": {"session": "404"}})),
+    );
     cx.run_until_parked();
     let codes: Vec<_> = harness
         .takod

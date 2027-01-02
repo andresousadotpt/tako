@@ -9,7 +9,7 @@ use gpui::{
 };
 use gpui_kit_assets::IconName;
 use tako_platform::quit_event;
-use tako_protocol::types::SessionId;
+use tako_protocol::notifier::About;
 
 use crate::actions::{CloseWindow, InstallCli, Quit, StopAllAndQuit};
 use crate::connection::{Connection, ConnectionEvent};
@@ -20,7 +20,7 @@ use crate::palette::panel::{self, PalettePanel};
 use crate::palette::registry::{PaletteAction, When};
 use crate::palette::rows::ListedAction;
 use crate::palette::view::{OnlyGroup, PaletteEvent};
-use crate::workspace::{Selection, Workspace};
+use crate::workspace::Workspace;
 use crate::{actions, appearance, menus, theme};
 
 const OK: &str = "OK";
@@ -408,7 +408,7 @@ pub fn window_options(cx: &App) -> WindowOptions {
 
 fn on_connection_event(event: ConnectionEvent, cx: &mut App) {
     match event {
-        ConnectionEvent::ShowSession { request, session } => show_session(request, session, cx),
+        ConnectionEvent::Show { request, about } => show(request, about, cx),
         ConnectionEvent::AskToRestart => main_window(cx).detach(),
         ConnectionEvent::AgentChanged(_)
         | ConnectionEvent::AgentsListed(_)
@@ -428,15 +428,13 @@ fn on_connection_event(event: ConnectionEvent, cx: &mut App) {
     }
 }
 
-fn show_session(request: u64, session: SessionId, cx: &mut App) {
+fn show(request: u64, about: About, cx: &mut App) {
     let window = main_window(cx);
     cx.spawn(async move |cx| {
         let Some(window) = window.await else {
             return;
         };
-        let shown = window.update(cx, |workspace, _, cx| {
-            workspace.select(Selection::Session(session), cx)
-        });
+        let shown = window.update(cx, |workspace, _, cx| workspace.show(about, cx));
         activate(window, cx);
         if shown.is_ok() {
             cx.update(|cx| {

@@ -154,6 +154,14 @@ impl BotsPage {
         cx.notify();
     }
 
+    pub fn show(&mut self, bot: BotId, cx: &mut Context<BotsPage>) {
+        self.reviews_memory = false;
+        self.select(bot, cx);
+        if self.is_connected(cx) {
+            self.read(cx);
+        }
+    }
+
     pub fn close(&mut self) {
         self.is_open = false;
         self.narrow = InANarrowWindow::TheList;

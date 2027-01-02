@@ -6,6 +6,7 @@ use serde_json::Value;
 use tako_crash::hide_home;
 use tako_protocol::RpcError;
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, FirstMessage};
+use tako_protocol::notifier::About;
 use tako_redact::{REDACTED, redact, redact_counted};
 
 use crate::ask::report;
@@ -45,7 +46,7 @@ pub async fn ask(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ErrorAskR
         session_methods::in_background(move || opening.open_session_to_ask(folder, message, title))
             .await??;
     session_methods::opened(&daemon, session.clone());
-    let shown = daemon.show_in_app(session.clone()).await;
+    let shown = daemon.show_in_app(About::Session(session.clone())).await;
     Ok(ErrorAskResult {
         session,
         shown,

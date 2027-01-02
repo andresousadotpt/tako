@@ -11,7 +11,7 @@ It covers what these issues build or call:
 | Issue | What it needs from this TDD                                                                    |
 | ----- | ---------------------------------------------------------------------------------------------- |
 | #4    | `takod`, the socket, the M1 methods, and the client in the protocol crate                      |
-| #5    | The app's connect, `session.list`, `app.show_session`, and `takod.stop_all`                    |
+| #5    | The app's connect, `session.list`, `app.show`, and `takod.stop_all`                            |
 | #6    | The CLI's connect, `launchctl kickstart`, `session.open`, `tako --version`, and `tako restart` |
 | #11   | How `--measure-start` and the CLI timing connect to `takod`                                    |
 
@@ -88,7 +88,7 @@ A socket path can hold at most 103 bytes on macOS (`sun_path[104]` in `sys/un.h`
 - **One message per line.** UTF-8 JSON, then `\n`. Compact JSON never holds a raw newline, because a newline in a string is written as `\n`.
 - **Size limit.** 8 MiB per line `[AI INFERRED]`. A longer line gets error `-32600` and the connection closes. File content doesn't go over the socket: methods pass paths. Two exceptions: `diff.get` sends one file's patch, at most 4 MiB ([TDD 0011](0011-git.md#what-takod-exposes)), and `language_server.open` and `language_server.edit` send the text you type, at most 1 MiB a file ([TDD 0012](0012-editor.md#interfaces)).
 - **IDs.** Integers, picked by the sender, unique per connection. Never `null`, never a fraction.
-- **Both ways.** A client sends requests to `takod`. `takod` sends notifications to clients, and requests to the app, like `app.show_session`. A client that gets a request it doesn't know answers `-32601`.
+- **Both ways.** A client sends requests to `takod`. `takod` sends notifications to clients, and requests to the app, like `app.show`. A client that gets a request it doesn't know answers `-32601`.
 - **Fields.** `snake_case`, the same as the Rust field names, with no rename. One exception: each ACP update in `arm.update` and `arm.history` is ACP's own JSON, with ACP's `camelCase` fields, passed on as is ([TDD 0005](0005-agents.md#interfaces)).
 
 ```json
@@ -107,7 +107,7 @@ Every method and notification follows one rule:
 | Request to `takod`          | `noun.verb`       | `session.open`, `secret.set`   |
 | Notification of an event    | `noun.past_tense` | `session.opened`, `arm.paused` |
 | Notification of a new value | `noun.value`      | `arm.usage`, `index.progress`  |
-| Request from `takod` to app | `app.verb`        | `app.show_session`             |
+| Request from `takod` to app | `app.verb`        | `app.show`                     |
 
 - The noun is one tako thing, singular, from the [glossary](../../GLOSSARY.md). `takod` is the noun for the daemon itself.
 - Lowercase. Join words with `_`: `takod.stop_all`.
@@ -130,15 +130,15 @@ M1 is the first milestone, M1 Foundation.
 
 **M1 methods.**
 
-| Name               | Kind                   | Params                             | Result                                                                                                                                                                     |
-| ------------------ | ---------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `takod.stop_all`   | Request                | none                               | `arms`, `bots`, `shells` stopped. Then `takod` quits                                                                                                                       |
-| `session.open`     | Request                | `folders`: absolute paths, or none | `session`: its ID, `shown`: whether the app showed it, `scratch`: its [scratch folder](0017-no-repo.md#a-session-with-no-folder), or `null`                                |
-| `session.list`     | Request                | none                               | `sessions`: open sessions, newest first, each with `session`, `title`, `folders`, [`scratch`](0017-no-repo.md#interfaces), `state`, `waits_for`, and `pull_requests_ended` |
-| `app.show_session` | Request, `takod` → app | `session`                          | `{}` once the window shows it                                                                                                                                              |
-| `secret.set`       | Request                | `name`, `value`                    | `{}`. Saves the value in the Keychain under `name`                                                                                                                         |
-| `secret.check`     | Request                | `name`                             | `exists`: whether the Keychain holds a secret with that name                                                                                                               |
-| `secret.delete`    | Request                | `name`                             | `{}`, or `-32004` if no secret has that name                                                                                                                               |
+| Name             | Kind                   | Params                                                                                    | Result                                                                                                                                                                     |
+| ---------------- | ---------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `takod.stop_all` | Request                | none                                                                                      | `arms`, `bots`, `shells` stopped. Then `takod` quits                                                                                                                       |
+| `session.open`   | Request                | `folders`: absolute paths, or none                                                        | `session`: its ID, `shown`: whether the app showed it, `scratch`: its [scratch folder](0017-no-repo.md#a-session-with-no-folder), or `null`                                |
+| `session.list`   | Request                | none                                                                                      | `sessions`: open sessions, newest first, each with `session`, `title`, `folders`, [`scratch`](0017-no-repo.md#interfaces), `state`, `waits_for`, and `pull_requests_ended` |
+| `app.show`       | Request, `takod` → app | `about`: a session, a bot, a schedule, or Practice ([TDD 0033](0033-notifier.md#a-click)) | `{}` once the window shows it                                                                                                                                              |
+| `secret.set`     | Request                | `name`, `value`                                                                           | `{}`. Saves the value in the Keychain under `name`                                                                                                                         |
+| `secret.check`   | Request                | `name`                                                                                    | `exists`: whether the Keychain holds a secret with that name                                                                                                               |
+| `secret.delete`  | Request                | `name`                                                                                    | `{}`, or `-32004` if no secret has that name                                                                                                                               |
 
 `session.open` also takes an optional `model`: the [model setting](../adrs/0016-model-settings.md) you pick for the session ([TDD 0005](0005-agents.md#models)). With `new` set to `true`, it always makes a new session. Without it, it reuses the newest one with the same folders ([TDD 0013](0013-command-palette.md#takod)). With no folders, it always makes a new one.
 
@@ -315,11 +315,11 @@ The app registers and kickstarts only when it runs from `tako.app` and `TAKO_HOM
 **`tako ~/repos/api`, app open:**
 
 1. The CLI connects, says hello, and sends `session.open` with the absolute path.
-2. `takod` opens the session and sends `app.show_session` to the app.
+2. `takod` opens the session and sends `app.show` to the app.
 3. The app shows the session, comes to the front, and replies.
 4. `takod` replies to the CLI with `shown: true`. The CLI quits.
 
-**App closed:** `takod` replies `shown: false` at once and keeps the session to show. The CLI opens the app with `open -b`. When the app says hello, `takod` sends it `app.show_session`. With no launcher, the CLI prints "No tako app is open. The session shows when you open tako."
+**App closed:** `takod` replies `shown: false` at once and keeps the session to show. The CLI opens the app with `open -b`. When the app says hello, `takod` sends it `app.show`. With no launcher, the CLI prints "No tako app is open. The session shows when you open tako."
 
 **`tako --no-folder`:** calls `session.open` with no folders, so the session gets a [scratch folder](0017-no-repo.md#a-session-with-no-folder). It takes no other argument.
 
@@ -351,7 +351,7 @@ takod 0.1.0 (protocol 3)
 
 **`takod` crashes:** launchd starts it again. Clients see the socket close and connect again, 50 ms first, then up to 1 second apart. After 1 second, the app shows "Reconnecting to takod". launchd waits at least 10 seconds between quick restarts (`ThrottleInterval`).
 
-**`--measure-start`** (#11): `make check-speed` starts `takod` itself with `TAKO_HOME` set to a temp folder, and waits for its socket. The timed app run connects with no kickstart, says hello, calls `session.list`, and lays out the last session. If `takod` isn't there, the run fails within 3 seconds, when the first connect gives up. To time `tako <folder>`, the check opens the real app, which answers `app.show_session`. The macOS runner has a display ([TDD 0004 › CI](0004-tests.md#ci)).
+**`--measure-start`** (#11): `make check-speed` starts `takod` itself with `TAKO_HOME` set to a temp folder, and waits for its socket. The timed app run connects with no kickstart, says hello, calls `session.list`, and lays out the last session. If `takod` isn't there, the run fails within 3 seconds, when the first connect gives up. To time `tako <folder>`, the check opens the real app, which answers `app.show`. The macOS runner has a display ([TDD 0004 › CI](0004-tests.md#ci)).
 
 ### What the user sees
 
@@ -412,7 +412,7 @@ Each step ships on its own and leaves tako working.
 1. **Protocol crate.** `tako-protocol` with the message types, `PROTOCOL`, error codes, framing, and the snapshot test. Nothing uses it yet.
 2. **`takod` listens.** Lock, socket, modes, peer check, `takod.hello`, `takod.ping`, `takod.status`, and `takod.status_changed`. Test with two clients.
 3. **Client and CLI.** The client with `connect_or_start()`, and `tako --version`.
-4. **Sessions.** `session.open`, `session.list`, and `app.show_session`. The app connects and shows sessions (#5). `tako <folder>` works (#6).
+4. **Sessions.** `session.open`, `session.list`, and `app.show`. The app connects and shows sessions (#5). `tako <folder>` works (#6).
 5. **Stop all.** `takod.stop_all`, `takod.stopping`, and the LaunchAgent plist with `KeepAlive`.
 6. **Restart on mismatch.** `takod.quit_when_idle`, the drain, the app's restart flow with the shell prompt, and `tako restart`.
 7. **Binary channel.** `terminal.attach` and the raw byte connection, with the terminal work (#32).

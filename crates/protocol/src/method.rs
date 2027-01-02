@@ -7,7 +7,7 @@ pub const STOPPING: &str = "takod.stopping";
 pub const STOP_ALL: &str = "takod.stop_all";
 pub const SESSION_OPEN: &str = "session.open";
 pub const SESSION_LIST: &str = "session.list";
-pub const APP_SHOW_SESSION: &str = "app.show_session";
+pub const APP_SHOW: &str = "app.show";
 pub const APP_IN_FRONT: &str = "app.in_front";
 pub const NOTIFICATION_LISTEN: &str = "notification.listen";
 pub const NOTIFICATION_POST: &str = "notification.post";
@@ -409,7 +409,7 @@ mod tests {
         assert!(!is_stable_core(STOP_ALL));
         assert!(!is_stable_core(SESSION_OPEN));
         assert!(!is_stable_core(SESSION_LIST));
-        assert!(!is_stable_core(APP_SHOW_SESSION));
+        assert!(!is_stable_core(APP_SHOW));
         assert!(!is_stable_core(SECRET_SET));
     }
 }

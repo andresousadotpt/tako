@@ -32,7 +32,7 @@ It follows these docs:
 
 Read in the code at commit `9e1ee88`:
 
-- **`session.open` needs at least one folder,** each an absolute folder that exists ([`sessions.rs`](../../crates/takod/src/sessions.rs) `check_folders`). `takod` sends `app.show_session` and waits for the app to show the session before it replies.
+- **`session.open` needs at least one folder,** each an absolute folder that exists ([`sessions.rs`](../../crates/takod/src/sessions.rs) `check_folders`). `takod` sends `app.show` and waits for the app to show the session before it replies.
 - **An arm needs a repo.** `arm.start` with no `repo` takes the first folder's repo. A session whose folders have no repo gets `-32602` on `arm.start` ([`arm_methods.rs`](../../crates/takod/src/arm_methods.rs) `chosen_repo`).
 - **Sessions had no title.** The app showed a session's folder names. #169 added the [session title](0005-agents.md#session-title).
 - **The composer is one `TextareaState`** for every session ([`session_view.rs`](../../crates/app/src/session_view.rs)). The view keeps each session's unsent text in memory and puts it back when you return ([TDD 0008](0008-session-view.md#the-screen)). It grows from 1 to 8 lines.
@@ -84,7 +84,7 @@ Errors that get the button later, each with the screen that shows it:
                          error.ask ▼
  takod: ask module ── fill the report from the source ── redact ── render
                                  │
-          open the session, keep the first message in it, app.show_session
+          open the session, keep the first message in it, app.show
                                  │
  app: select the session ── session.get ── message card over the composer
 ```
@@ -274,7 +274,7 @@ exit 9
 
 Like screen 23, the message shows as a card on top of the composer, and you add your notes in the composer under it.
 
-1. `error.ask` opens the session and keeps the first message in it. `takod` sends `app.show_session`, as for `tako <folder>`.
+1. `error.ask` opens the session and keeps the first message in it. `takod` sends `app.show`, as for `tako <folder>`.
 2. The app selects the session. The view calls `session.get`, as for any session.
 3. When `first_message` is there and the session has no arms, the view shows the **message card** on top of the composer, joined to it like the permission prompt ([TDD 0008](0008-session-view.md#permission-prompts)). The composer's placeholder says "Add what you know here…", and it gets the focus. The [right pane](0011-git.md#the-diff-tab) shows once you send.
 4. Enter sends the message and your notes as one prompt: tako's text, a blank line, then your notes. With no notes, it sends tako's text alone. `arm.start` gets that prompt.
@@ -306,7 +306,7 @@ The empty state and the composer change while the session has a first message, l
 2. You click it. The app calls `error.ask` with `{kind: arm, arm: claude-code-1}`, the message and stderr it showed, and the time it got them.
 3. `takod` finds the arm's session and repo folder, `~/code/sync-service`. It reads the arm's last 3 tool calls, and the versions.
 4. It renders the message, redacts it, and opens a session in `~/code/sync-service`. The new session ID is `sync-service-2`. Its file holds `first_message`.
-5. `app.show_session` selects it. The view loads it and shows the message card.
+5. `app.show` selects it. The view loads it and shows the message card.
 6. You add "It started after I upgraded Node" and press Enter. `arm.start` starts the arm, and `takod` clears `first_message`.
 
 ### Errors
@@ -329,8 +329,8 @@ The empty state and the composer change while the session has a first message, l
 | **A new method, `error.ask`**                                  | **Chosen.** Its own params and errors. The folder comes from the source, and `takod` checks it                                           |
 | A `draft` field on `session.open`                              | No: the app would build the text. `session.open` would carry two jobs, and the CLI would get a field it never uses                       |
 | An `ask` field on `session.open` that makes `folders` optional | No: one method with two shapes of params, and two sets of checks                                                                         |
-| **`takod` keeps the first message in the session file**        | **Chosen.** No race with `app.show_session`, which arrives before the reply. It survives a quit. A later notification can open it too    |
-| The app keeps it in memory, by session ID                      | No: `app.show_session` selects the session before the reply brings the text. A quit loses it                                             |
+| **`takod` keeps the first message in the session file**        | **Chosen.** No race with `app.show`, which arrives before the reply. It survives a quit. A later notification can open it too            |
+| The app keeps it in memory, by session ID                      | No: `app.show` selects the session before the reply brings the text. A quit loses it                                                     |
 | **The source's folder, then a session with no folder**         | **Chosen.** You can ask right away, and add a folder any time                                                                            |
 | `~/.tako` for an error with no folder                          | No: an arm there could change tako's own rules and trust, so arms only read it ([TDD 0017](0017-no-repo.md#where-an-arm-works))          |
 | Your last session's folder                                     | No: a guess. The agent would debug in the wrong repo                                                                                     |
@@ -357,7 +357,7 @@ The empty state and the composer change while the session has a first message, l
     - **Unit, template:** each source renders the examples above, from a fixed report. A missing fact leaves its line out. The output keeps its last 40 lines and 8 KB. A secret the cut would split is gone. A `[REDACTED]` that was there before counts in `removed`. A path in your home starts with `~`. `at` prints in its own offset.
     - **Unit, report:** an arm source fills its folder, branch, agent, and the last 3 tool calls. A file in a repo gives the repo root. A file in the tako home gives no folder. An arm that failed before its worktree gives no branch. The versions hold the agent's own version. Without one, they hold the adapter's, and say so. A worktree source works for a deleted file and a gone worktree. It refuses a worktree no session has, and a path that leaves the worktree. A delete source gives the folder of the repo that failed. A terminal source gives its folder, or the repo's folder for a worktree. It refuses a folder outside the session.
     - **Socket:** with the fake agent and `MemorySecretStore`. An arm fails with a sample token and a store value in its stderr. `error.ask` with that arm returns a session and `removed: 2`. `session.get` holds `first_message` with both as `[REDACTED]`, and the session has no arms. The session file holds no secret. `arm.start` clears `first_message`. A gone arm gives `-32004`. A file source in the tako home, and an arm in a scratch folder, open a session with a scratch folder of its own. A diff, a list of changes, or a delete that failed gives a message with no secret. A restart of `takod` keeps `first_message`.
-    - **UI, with `FakeTakod`:** push `arm.failed`, and the transcript shows the error line. Click **Ask an agent**: the app sends `error.ask` with the arm and the shown text. Answer with a session, send `app.show_session`, and reply to `session.get` with a `first_message`. The message card shows the text, the empty state says "Ask an agent" and "✓ 1 secret removed before you see it", and no `arm.start` was sent. Type a note and press Enter: `arm.start` gets the message, a blank line, and the note. With no note, it gets the message alone. No folder picker opens. A long log starts folded and opens at its end. It scrolls by whole lines, and the agent gets all of it, folded or not. The notes and the send button stay in view in short windows.
+    - **UI, with `FakeTakod`:** push `arm.failed`, and the transcript shows the error line. Click **Ask an agent**: the app sends `error.ask` with the arm and the shown text. Answer with a session, send `app.show`, and reply to `session.get` with a `first_message`. The message card shows the text, the empty state says "Ask an agent" and "✓ 1 secret removed before you see it", and no `arm.start` was sent. Type a note and press Enter: `arm.start` gets the message, a blank line, and the note. With no note, it gets the message alone. No folder picker opens. A long log starts folded and opens at its end. It scrolls by whole lines, and the agent gets all of it, folded or not. The notes and the send button stay in view in short windows.
     - **Visual:** see the last plan step.
     - **Real Mac:** make an arm fail with a token in its stderr. **Ask an agent** opens a session with the token removed. Edit and send it.
 

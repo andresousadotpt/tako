@@ -33,7 +33,7 @@ fn a_listener_gets_requests_from_takod() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().to_path_buf();
     std::thread::spawn(move || cli.open_session(vec![path]));
-    assert_eq!(next_request_method(&received), method::APP_SHOW_SESSION);
+    assert_eq!(next_request_method(&received), method::APP_SHOW);
 }
 
 #[test]

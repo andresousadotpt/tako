@@ -5,6 +5,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::model::SessionSetModelParams;
+use tako_protocol::notifier::About;
 use tako_protocol::session::{
     ArmState, SessionAddFolderParams, SessionAddFolderResult, SessionArm, SessionGetParams,
     SessionInfo, SessionRenameParams,
@@ -215,7 +216,7 @@ pub async fn open(
     .await??;
     let file = daemon.session_file(&session)?;
     opened(&daemon, session.clone());
-    let shown = daemon.show_in_app(session.clone()).await;
+    let shown = daemon.show_in_app(About::Session(session.clone())).await;
     Ok(SessionOpenResult {
         session,
         shown,

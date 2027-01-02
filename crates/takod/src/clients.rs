@@ -173,7 +173,7 @@ mod tests {
         clients.add(1, ClientKind::App, true, old_app);
         clients.add(2, ClientKind::App, true, new_app);
         clients.add(3, ClientKind::App, false, mismatched_app);
-        let reply = clients.ask_newest_app("app.show_session", json!({"session": "1"}));
+        let reply = clients.ask_newest_app("app.show", json!({"session": "1"}));
         assert!(reply.is_some());
         assert!(matches!(
             next_message(&mut new_lines),
@@ -188,11 +188,7 @@ mod tests {
         let mut clients = Clients::default();
         let (cli, _cli_lines) = outbox();
         clients.add(1, ClientKind::Cli, true, cli);
-        assert!(
-            clients
-                .ask_newest_app("app.show_session", json!({}))
-                .is_none()
-        );
+        assert!(clients.ask_newest_app("app.show", json!({})).is_none());
     }
 
     #[test]
@@ -200,9 +196,7 @@ mod tests {
         let mut clients = Clients::default();
         let (app, mut app_lines) = outbox();
         clients.add(1, ClientKind::App, true, app);
-        let mut reply = clients
-            .ask_newest_app("app.show_session", json!({}))
-            .unwrap();
+        let mut reply = clients.ask_newest_app("app.show", json!({})).unwrap();
         let Some(Message::Request(request)) = next_message(&mut app_lines) else {
             panic!("the app got no request");
         };

@@ -1050,7 +1050,7 @@ impl Connection {
         } else {
             Phase::Mismatched
         };
-        let session_to_show =
+        let to_show =
             self.daemon
                 .register(self.id, hello.client, protocol_matches, self.outbox.clone());
         if protocol_matches {
@@ -1059,9 +1059,9 @@ impl Connection {
             let error = RpcError::protocol_mismatch(hello.protocol, self.daemon.mismatch_data());
             self.reply::<Empty>(id, Err(error));
         }
-        if let Some(session) = session_to_show {
+        if let Some(about) = to_show {
             let daemon = Arc::clone(&self.daemon);
-            tokio::spawn(async move { daemon.show_in_app(session).await });
+            tokio::spawn(async move { daemon.show_in_app(about).await });
         }
     }
 

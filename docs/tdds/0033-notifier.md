@@ -86,7 +86,7 @@ When a thing no longer needs you, like a question you answered in tako, `takod` 
 3. `takod` sends `app.show` to the app with the place to open. With no app connected yet, it keeps the newest place and sends it when the app says hello. That's how `tako ~/repos/api` works today.
 4. When the thing is gone, tako opens its page. When `takod` doesn't run, the click only opens tako.
 
-`app.show` takes a session, a bot and its run, a schedule and its run, or Practice. It takes the place of `app.show_session`.
+`app.show` takes what the notification is about: a session, a bot, a schedule, or Practice. A bot opens on its chat and a schedule on its newest run, so a click shows what you were told. `tako ~/repos/api` uses the same message.
 
 **A failed schedule** also has the button **Ask an agent** under its notification. It opens tako on that run with the question ready ([Ask an agent](../product/workspace.md#ask-an-agent)). Nothing is sent until you press **Send**.
 
@@ -150,7 +150,7 @@ When a thing no longer needs you, like a question you answered in tako, `takod` 
 ## Plan
 
 1. **Notifications in `takod`:** the events, the route, the outbox, and the fake notifier in the tests. Done.
-2. **`app.show` and `app.in_front`,** with a page for each place.
+2. **`app.show` and `app.in_front`,** with a page for each place. Done.
 3. **The notifier:** the crate, its bundle, the permission, and `make notifier` for a development build. Trying it on a Mac posts a real notification, so it needs @andresousadotpt's yes.
 4. **The click,** the button, and clearing.
 5. **Permissions and sign-ins** with no app connected (#127).

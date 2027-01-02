@@ -76,7 +76,7 @@ fn set_log(takod: &FakeTakod, text: &str, earlier_lines: usize) {
     );
 }
 
-fn a_failed_backup() -> Arc<FakeTakod> {
+pub(super) fn a_failed_backup() -> Arc<FakeTakod> {
     let takod = backup_with(vec![failed("two"), passed("one", "2026-12-07T09:00:00Z")]);
     set_log(&takod, "$ ./backup.sh\nerror: no space left\nexit 1\n", 0);
     takod

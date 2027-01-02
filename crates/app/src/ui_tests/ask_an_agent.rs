@@ -133,8 +133,8 @@ fn ask_an_agent_sends_the_arm_and_the_error_it_showed(cx: &mut TestAppContext) {
         .set_reply(method::SESSION_GET, asked_session("api-2"));
     harness.takod.ask_app(
         9,
-        method::APP_SHOW_SESSION,
-        Some(json!({"session": "api-2"})),
+        method::APP_SHOW,
+        Some(json!({"about": {"session": "api-2"}})),
     );
     cx.run_until_parked();
     assert_eq!(

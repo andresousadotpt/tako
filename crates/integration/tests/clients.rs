@@ -1,6 +1,7 @@
 use serde_json::json;
 use tako_integration::{TestTakod, next_notification_named, next_request};
-use tako_protocol::types::{ClientKind, SessionOpenResult, ShowSessionParams, Status};
+use tako_protocol::notifier::{About, AppShowParams};
+use tako_protocol::types::{ClientKind, SessionOpenResult, Status};
 use tako_protocol::{CallError, Outcome, code, method};
 
 #[test]
@@ -25,15 +26,15 @@ fn two_clients_call_methods_and_get_notifications() {
     }
 
     let request = next_request(&second);
-    assert_eq!(request.method, method::APP_SHOW_SESSION);
+    assert_eq!(request.method, method::APP_SHOW);
     second
         .respond(request.id, Outcome::Success(json!({})))
         .unwrap();
     let (opened, _folder) = opening.join().unwrap();
     let opened: SessionOpenResult = opened.unwrap();
     assert!(opened.shown);
-    let shown: ShowSessionParams = serde_json::from_value(request.params.unwrap()).unwrap();
-    assert_eq!(shown.session, opened.session);
+    let shown: AppShowParams = serde_json::from_value(request.params.unwrap()).unwrap();
+    assert_eq!(shown.about, About::Session(opened.session));
 }
 
 #[test]
@@ -55,9 +56,9 @@ fn with_no_app_the_session_waits_until_an_app_says_hello() {
 
     let app = takod.connect_as(ClientKind::App);
     let request = next_request(&app);
-    assert_eq!(request.method, method::APP_SHOW_SESSION);
-    let shown: ShowSessionParams = serde_json::from_value(request.params.unwrap()).unwrap();
-    assert_eq!(shown.session, opened.session);
+    assert_eq!(request.method, method::APP_SHOW);
+    let shown: AppShowParams = serde_json::from_value(request.params.unwrap()).unwrap();
+    assert_eq!(shown.about, About::Session(opened.session));
 }
 
 #[test]

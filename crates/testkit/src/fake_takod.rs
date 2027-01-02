@@ -78,6 +78,7 @@ use tako_protocol::note::{
     DeletedNote, Note, NoteCreateParams, NoteFindLinksParams, NoteFindLinksResult, NoteId,
     NoteLinkParams, NoteListFiltersResult, NoteListParams, NoteListResult, NoteSaveAnswerParams,
 };
+use tako_protocol::notifier::AppInFrontParams;
 use tako_protocol::permission::{PermissionId, PermissionListResult};
 use tako_protocol::practice::{
     PracticeAnswerParams, PracticeAnswerResult, PracticeListResult, PracticeOfferParams,
@@ -136,6 +137,7 @@ pub const THE_ASKED_FUNCTION: CallId = CallId(1_000);
 #[derive(Default)]
 struct State {
     tokens_in_plain_text: bool,
+    app_is_in_front: bool,
     calls: Vec<&'static str>,
     sessions: Vec<SessionSummary>,
     status: Status,
@@ -439,6 +441,10 @@ impl FakeTakod {
 
     pub fn responses(&self) -> Vec<(u64, Outcome)> {
         self.state().responses.clone()
+    }
+
+    pub fn app_is_in_front(&self) -> bool {
+        self.state().app_is_in_front
     }
 
     pub fn is_listened_to(&self) -> bool {
@@ -985,6 +991,11 @@ impl Takod for FakeTakod {
 
     fn saw_schedule_run(&self, params: &ScheduleRunParams) -> Result<Empty, CallError> {
         self.answer(method::SCHEDULE_SAW_RUN, json!(params), || Ok(Empty {}))
+    }
+
+    fn say_if_in_front(&self, params: &AppInFrontParams) -> Result<Empty, CallError> {
+        self.state().app_is_in_front = params.in_front;
+        Ok(Empty {})
     }
 
     fn run_schedule_now(&self, params: &ScheduleParams) -> Result<ScheduleStarted, CallError> {
@@ -2207,9 +2218,9 @@ mod tests {
         takod.listen(Arc::new(move |incoming| {
             sender.lock().unwrap().send(incoming).unwrap();
         }));
-        takod.ask_app(7, method::APP_SHOW_SESSION, None);
+        takod.ask_app(7, method::APP_SHOW, None);
         takod.close();
-        let expected = Request::new(7, method::APP_SHOW_SESSION, None);
+        let expected = Request::new(7, method::APP_SHOW, None);
         assert_eq!(received.recv().unwrap(), Incoming::Request(expected));
         assert_eq!(received.recv().unwrap(), Incoming::Closed);
     }

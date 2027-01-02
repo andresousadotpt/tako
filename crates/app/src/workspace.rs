@@ -7,7 +7,7 @@ use futures::future::{Either, select};
 use gpui::prelude::FluentBuilder;
 
 use gpui::{
-    Action, AppContext, ClipboardItem, Context, Entity, FocusHandle, InteractiveElement,
+    Action, App, AppContext, ClipboardItem, Context, Entity, FocusHandle, InteractiveElement,
     IntoElement, ParentElement, Pixels, Point, Render, Styled, Subscription, Task, Window, div,
 };
 use gpui_base::{TextSelection, TextSelectionLayer};
@@ -19,6 +19,7 @@ use tako_app::terminal::TerminalKey;
 use tako_platform::launch_agent;
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource};
 use tako_protocol::note::NoteId;
+use tako_protocol::notifier::About;
 use tako_protocol::storage::RepoId;
 use tako_protocol::trust::TrustPlace;
 use tako_protocol::types::SessionId;
@@ -176,6 +177,10 @@ impl Workspace {
         let debt_reminder = session_view.read(cx).debt_reminder().clone();
         let subscriptions = vec![
             cx.observe(&connection, |_, _, cx| cx.notify()),
+            cx.observe_window_activation(window, |workspace, window, cx| {
+                workspace.says_if_in_front(window.is_window_active(), cx)
+            }),
+            cx.on_release(|workspace, cx| workspace.says_if_in_front(false, cx)),
             cx.observe(&practice_page, |_, _, cx| cx.notify()),
             cx.observe(&delete_session, |_, _, cx| cx.notify()),
             cx.observe(&agent_catalog, |_, _, cx| cx.notify()),
@@ -495,6 +500,22 @@ impl Workspace {
         &self.new_session_view
     }
 
+    pub fn show(&mut self, about: About, cx: &mut Context<Workspace>) {
+        match about {
+            About::Session(session) => self.select(Selection::Session(session), cx),
+            About::Bot(bot) => {
+                self.select(Selection::Page(Page::Bots), cx);
+                self.bots_page.update(cx, |page, cx| page.show(bot, cx));
+            }
+            About::Schedule(schedule) => {
+                self.select(Selection::Page(Page::Schedules), cx);
+                let page = &self.schedules_page;
+                page.update(cx, |page, cx| page.show(schedule, cx));
+            }
+            About::Practice => self.select(Selection::Page(Page::Practice), cx),
+        }
+    }
+
     pub fn select(&mut self, selection: Selection, cx: &mut Context<Workspace>) {
         if matches!(&selection, Selection::Session(session) if self.is_deleting(session, cx)) {
             return;
@@ -543,6 +564,11 @@ impl Workspace {
         });
         self.selection = selection;
         cx.notify();
+    }
+
+    fn says_if_in_front(&self, in_front: bool, cx: &mut App) {
+        self.connection
+            .update(cx, |connection, cx| connection.set_in_front(in_front, cx));
     }
 
     fn leave_the_brain_map(

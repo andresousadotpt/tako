@@ -107,6 +107,15 @@ impl SchedulesPage {
         cx.notify();
     }
 
+    pub fn show(&mut self, schedule: ScheduleId, cx: &mut Context<SchedulesPage>) {
+        self.close_the_row(cx);
+        self.opened = Some(Opened::new(schedule, Vec::new()));
+        if self.is_connected(cx) {
+            self.read(cx);
+        }
+        cx.notify();
+    }
+
     pub fn close(&mut self, cx: &mut Context<SchedulesPage>) {
         self.is_open = false;
         self.close_the_row(cx);

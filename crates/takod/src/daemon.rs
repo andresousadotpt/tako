@@ -16,7 +16,7 @@ use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
 use tako_protocol::ask::FirstMessage;
 use tako_protocol::model::ModelSetting;
-use tako_protocol::notifier::About;
+use tako_protocol::notifier::{About, AppShowParams};
 use tako_protocol::permission::{PermissionAsked, PermissionClosed};
 use tako_protocol::pull_request::PullRequests;
 use tako_protocol::pull_request::link::PullRequestLink;
@@ -25,7 +25,7 @@ use tako_protocol::storage::{RepoId, RepoListResult};
 use tako_protocol::task::{Task, TaskChanged};
 use tako_protocol::types::{
     ClientKind, MismatchData, RunningTerminal, SessionId, SessionListResult, SessionStateChanged,
-    SessionTitle, ShowSessionParams, Status, StopAllResult, StopReason, Stopping, WaitsFor,
+    SessionTitle, Status, StopAllResult, StopReason, Stopping, WaitsFor,
 };
 use tako_protocol::{Notification, Outcome, PROTOCOL, Response, RpcError, VERSION, method};
 use tokio::sync::{oneshot, watch};
@@ -102,7 +102,7 @@ struct Shared {
     clients: Clients,
     work: Work,
     draining: bool,
-    session_to_show: Option<SessionId>,
+    to_show: Option<About>,
     sent_states: States,
 }
 
@@ -650,8 +650,8 @@ impl Daemon {
         self.pull_requests.forget(session);
         self.pull_request_stories.forget(session);
         let mut shared = self.shared();
-        if shared.session_to_show.as_ref() == Some(session) {
-            shared.session_to_show = None;
+        if shared.to_show == Some(About::Session(session.clone())) {
+            shared.to_show = None;
         }
         shared.notify_status_changed(&self.terminals);
         self.send_session_states(&mut shared);
@@ -867,13 +867,13 @@ impl Daemon {
         kind: ClientKind,
         protocol_matches: bool,
         outbox: Outbox,
-    ) -> Option<SessionId> {
+    ) -> Option<About> {
         let mut shared = self.shared();
         shared
             .clients
             .add(connection, kind, protocol_matches, outbox);
         if kind == ClientKind::App && protocol_matches {
-            shared.session_to_show.take()
+            shared.to_show.take()
         } else {
             None
         }
@@ -1027,8 +1027,8 @@ impl Daemon {
         }
     }
 
-    pub async fn show_in_app(&self, session: SessionId) -> bool {
-        let Some(reply) = self.ask_app_to_show(session) else {
+    pub async fn show_in_app(&self, about: About) -> bool {
+        let Some(reply) = self.ask_app_to_show(about) else {
             return false;
         };
         matches!(
@@ -1037,16 +1037,14 @@ impl Daemon {
         )
     }
 
-    fn ask_app_to_show(&self, session: SessionId) -> Option<oneshot::Receiver<Outcome>> {
+    fn ask_app_to_show(&self, about: About) -> Option<oneshot::Receiver<Outcome>> {
         let mut shared = self.shared();
         if !shared.clients.has_ready_app() {
-            shared.session_to_show = Some(session);
+            shared.to_show = Some(about);
             return None;
         }
-        let params = serde_json::to_value(ShowSessionParams { session }).ok()?;
-        shared
-            .clients
-            .ask_newest_app(method::APP_SHOW_SESSION, params)
+        let params = serde_json::to_value(AppShowParams { about }).ok()?;
+        shared.clients.ask_newest_app(method::APP_SHOW, params)
     }
 
     pub fn quit_when_idle(&self) {
@@ -1172,7 +1170,7 @@ mod tests {
     #[test]
     fn a_session_opened_with_no_app_waits_for_the_app() {
         let daemon = daemon();
-        let session = SessionId("1".to_string());
+        let session = About::Session(SessionId("1".to_string()));
         assert!(daemon.ask_app_to_show(session.clone()).is_none());
         let (outbox, _lines) = tokio::sync::mpsc::unbounded_channel();
         let to_show = daemon.register(1, ClientKind::App, true, outbox);

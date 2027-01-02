@@ -2,6 +2,7 @@ mod agents;
 mod bots;
 mod definitions;
 pub mod folder_saves;
+mod in_front;
 mod indexes;
 mod language_servers;
 mod learner;
@@ -48,6 +49,7 @@ use tako_protocol::language_server::{
 };
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
+use tako_protocol::notifier::{About, AppShowParams};
 use tako_protocol::permission::PermissionId;
 use tako_protocol::practice::{
     PracticeAnswerParams, PracticeAnswerResult, PracticeChanged, PracticeListResult,
@@ -71,7 +73,7 @@ use tako_protocol::trust::{
 };
 use tako_protocol::types::{
     ClientKind, Empty, HelloResult, MismatchData, RunningTerminal, SessionId, SessionStateChanged,
-    SessionSummary, ShowSessionParams, Status, StopAllResult, StopReason, Stopping,
+    SessionSummary, Status, StopAllResult, StopReason, Stopping,
 };
 use tako_protocol::usage::UsageLogSumResult;
 use tako_protocol::worktree::WorktreeWatchResult;
@@ -97,7 +99,7 @@ use crate::trust::reports::TrustReports;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConnectionEvent {
-    ShowSession { request: u64, session: SessionId },
+    Show { request: u64, about: About },
     AskToRestart,
     AgentChanged(Box<Agent>),
     AgentsListed(Vec<Agent>),
@@ -134,6 +136,7 @@ pub struct Connection {
     mismatch: Option<MismatchData>,
     terminals_a_restart_ends: Vec<RunningTerminal>,
     stop_reason: Option<StopReason>,
+    is_in_front: bool,
     restart_after_stop: bool,
     settings: YourSettings,
     your_model: Option<ModelSetting>,
@@ -205,6 +208,7 @@ impl Connection {
             mismatch: None,
             terminals_a_restart_ends: Vec::new(),
             stop_reason: None,
+            is_in_front: false,
             restart_after_stop: false,
             settings: YourSettings::default(),
             your_model: None,
@@ -1233,6 +1237,7 @@ impl Connection {
             Ok(hello) => {
                 self.meet_takod(&hello, cx);
                 self.set_state(LinkState::Connected, cx);
+                self.say_if_in_front(cx);
                 self.refresh(cx).detach();
                 self.load_settings(cx);
             }
@@ -1275,15 +1280,20 @@ impl Connection {
     }
 
     fn answer(&mut self, request: Request, cx: &mut Context<Connection>) {
-        if request.method != method::APP_SHOW_SESSION {
+        if request.method != method::APP_SHOW {
             let refusal = RpcError::method_not_found(&request.method);
             self.respond(request.id, Outcome::Failure(refusal), cx);
             return;
         }
-        match read_params::<ShowSessionParams>(request.params) {
-            Some(params) => self.show_session(request.id, params.session, cx),
+        let request_id = request.id;
+        match read_params::<AppShowParams>(request.params).map(|params| params.about) {
+            Some(About::Session(session)) => self.show_session(request_id, session, cx),
+            Some(about) => cx.emit(ConnectionEvent::Show {
+                request: request_id,
+                about,
+            }),
             None => {
-                let refusal = RpcError::invalid_params("session");
+                let refusal = RpcError::invalid_params("about");
                 self.respond(request.id, Outcome::Failure(refusal), cx);
             }
         }
@@ -1295,7 +1305,8 @@ impl Connection {
             refresh.await;
             this.update(cx, |connection, cx| {
                 if connection.session(&session).is_some() {
-                    cx.emit(ConnectionEvent::ShowSession { request, session });
+                    let about = About::Session(session);
+                    cx.emit(ConnectionEvent::Show { request, about });
                 } else {
                     let refusal = RpcError::not_found("session", &session.0);
                     connection.respond(request, Outcome::Failure(refusal), cx);

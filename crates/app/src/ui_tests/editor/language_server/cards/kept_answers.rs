@@ -28,8 +28,8 @@ impl Repo {
         let takod = &self.harness.takod;
         let web = Path::new("/Users/example/repos/web");
         takod.set_reply(method::SESSION_GET, info("web", web, &web.join("arm")));
-        let shown = json!({"session": "web"});
-        takod.ask_app(9, method::APP_SHOW_SESSION, Some(shown));
+        let shown = json!({"about": {"session": "web"}});
+        takod.ask_app(9, method::APP_SHOW, Some(shown));
         cx.run_until_parked();
         assert!(!self.sees(CHOICE, cx));
     }

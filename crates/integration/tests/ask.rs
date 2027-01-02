@@ -11,8 +11,9 @@ use tako_integration::{TestTakod, next_request};
 use tako_platform::secrets::SecretStore;
 use tako_protocol::arm::{ArmFailed, ArmId, ArmTurnEnded};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
+use tako_protocol::notifier::{About, AppShowParams};
 use tako_protocol::task::{LoopLevel, LoopSource};
-use tako_protocol::types::{BadFolderData, ClientKind, NotFoundData, SessionId, ShowSessionParams};
+use tako_protocol::types::{BadFolderData, ClientKind, NotFoundData, SessionId};
 use tako_protocol::{CallError, Outcome, code, method};
 use tako_redact::REDACTED;
 use tako_testkit::{MemorySecretStore, TempHome, sample};
@@ -94,13 +95,16 @@ impl Asking {
             client.ask_about_error(&params)
         });
         let show = next_request(&self.arms.app);
-        assert_eq!(show.method, method::APP_SHOW_SESSION);
-        let shown: ShowSessionParams = serde_json::from_value(show.params.unwrap()).unwrap();
+        assert_eq!(show.method, method::APP_SHOW);
+        let shown: AppShowParams = serde_json::from_value(show.params.unwrap()).unwrap();
         self.arms
             .app
             .respond(show.id, Outcome::Success(json!({})))
             .unwrap();
-        (asking.join().unwrap().unwrap(), shown.session)
+        let About::Session(session) = shown.about else {
+            panic!("{shown:?}");
+        };
+        (asking.join().unwrap().unwrap(), session)
     }
 
     fn first_message(&self, session: &SessionId) -> Option<FirstMessage> {
