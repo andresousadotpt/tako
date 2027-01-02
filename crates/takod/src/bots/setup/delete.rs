@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use tako_protocol::RpcError;
 use tako_protocol::bot::{BotId, Face};
+use tako_protocol::notifier::About;
 
 use super::face;
 use crate::bots::found::{self, Found};
@@ -30,6 +31,7 @@ pub async fn delete(daemon: &Arc<Daemon>, bot: &BotId) -> Result<(), RpcError> {
     }
     let deleting = Arc::clone(daemon);
     in_background(move || delete_its_files(&deleting, &found)).await??;
+    daemon.notifications().clear(&About::Bot(bot.clone()));
     changed(daemon);
     Ok(())
 }

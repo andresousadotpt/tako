@@ -16,6 +16,7 @@ use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
 use tako_protocol::ask::FirstMessage;
 use tako_protocol::model::ModelSetting;
+use tako_protocol::notifier::About;
 use tako_protocol::permission::{PermissionAsked, PermissionClosed};
 use tako_protocol::pull_request::PullRequests;
 use tako_protocol::pull_request::link::PullRequestLink;
@@ -23,8 +24,8 @@ use tako_protocol::pull_request::story::PullRequestReading;
 use tako_protocol::storage::{RepoId, RepoListResult};
 use tako_protocol::task::{Task, TaskChanged};
 use tako_protocol::types::{
-    ClientKind, MismatchData, RunningTerminal, SessionId, SessionListResult, SessionTitle,
-    ShowSessionParams, Status, StopAllResult, StopReason, Stopping,
+    ClientKind, MismatchData, RunningTerminal, SessionId, SessionListResult, SessionStateChanged,
+    SessionTitle, ShowSessionParams, Status, StopAllResult, StopReason, Stopping, WaitsFor,
 };
 use tako_protocol::{Notification, Outcome, PROTOCOL, Response, RpcError, VERSION, method};
 use tokio::sync::{oneshot, watch};
@@ -55,6 +56,7 @@ use crate::loops::record::TaskRun;
 use crate::loops::store::Runs;
 use crate::mcp::Mcp;
 use crate::mode_methods;
+use crate::notifications::{Event, Notifications};
 use crate::plain_folders;
 use crate::practice::Practice;
 use crate::practice::try_it::Tries;
@@ -182,6 +184,7 @@ pub struct Daemon {
     timer: Mutex<Timer>,
     schedules: Schedules,
     bots: Bots,
+    notifications: Notifications,
     awake: StaysAwake,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
@@ -224,6 +227,7 @@ impl Daemon {
             timer: Mutex::new(Timer::load(&config.home, config.clock.now().timestamp())),
             schedules: Schedules::new(&config.home),
             bots: Bots::default(),
+            notifications: Notifications::default(),
             awake: StaysAwake::default(),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
@@ -332,6 +336,10 @@ impl Daemon {
 
     pub fn bots(&self) -> &Bots {
         &self.bots
+    }
+
+    pub fn notifications(&self) -> &Notifications {
+        &self.notifications
     }
 
     pub fn rule_offers(&self) -> &Offers {
@@ -802,9 +810,27 @@ impl Daemon {
     fn send_session_states(&self, shared: &mut Shared) {
         let now = self.session_states(shared);
         for changed in state::changes(&shared.sent_states, &now) {
+            self.tell_if_a_guess_waits(shared, &changed);
             shared.notify_apps(method::SESSION_STATE, changed);
         }
         shared.sent_states = now;
+    }
+
+    fn tell_if_a_guess_waits(&self, shared: &Shared, changed: &SessionStateChanged) {
+        let session = &changed.session;
+        let waited_before = state::of(&shared.sent_states, session).waits_for;
+        if waited_before == changed.waits_for {
+            return;
+        }
+        let file = shared.sessions.get(session);
+        let title =
+            file.and_then(|file| title::of(file).or_folders(shared.sessions.your_folders_of(file)));
+        if changed.waits_for == Some(WaitsFor::Guess) {
+            let event = Event::guess_waits(session, title.unwrap_or_default());
+            self.notifications.tell(event);
+        } else if waited_before == Some(WaitsFor::Guess) {
+            self.notifications.clear(&About::Session(session.clone()));
+        }
     }
 
     pub fn next_connection_id(&self) -> ConnectionId {
@@ -855,7 +881,18 @@ impl Daemon {
 
     pub fn forget(&self, connection: ConnectionId) {
         self.shared().clients.remove(connection);
+        self.notifications.connection_ended(connection);
         self.worktrees.stop_viewing(connection);
+    }
+
+    pub fn ask_connection(
+        &self,
+        connection: ConnectionId,
+        method: &str,
+        params: impl Serialize,
+    ) -> Option<oneshot::Receiver<Outcome>> {
+        let params = serde_json::to_value(params).ok()?;
+        self.shared().clients.ask(connection, method, params)
     }
 
     pub fn deliver_reply(&self, connection: ConnectionId, response: Response) {

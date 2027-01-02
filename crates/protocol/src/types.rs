@@ -13,6 +13,7 @@ use crate::storage::RepoId;
 pub enum ClientKind {
     App,
     Cli,
+    Notifier,
     Test,
 }
 

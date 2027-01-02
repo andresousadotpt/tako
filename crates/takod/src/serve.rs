@@ -18,8 +18,9 @@ use crate::notes::trash;
 use crate::practice::try_it;
 use crate::scratch::removal::{self, SetAside};
 use crate::{
-    agent_methods, arm_methods, attach_methods, bots, layout, learning, mcp, pull_request_story,
-    pull_requests, save_as_methods, schedules, start, storage, terminal_methods, worktrees,
+    agent_methods, arm_methods, attach_methods, bots, layout, learning, mcp, notifications,
+    practice_methods, pull_request_story, pull_requests, save_as_methods, schedules, start,
+    storage, terminal_methods, worktrees,
 };
 
 const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
@@ -84,6 +85,8 @@ pub async fn serve(
     learning::after_a_restart(&daemon);
     schedules::watch::start(&daemon);
     bots::line::start(&daemon);
+    practice_methods::count_on_each_new_day(&daemon);
+    notifications::start(&daemon);
     let checking = Arc::clone(&daemon);
     tokio::spawn(async move { bots::confine::state(&checking).await });
     let mut connections = JoinSet::new();

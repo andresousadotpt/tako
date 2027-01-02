@@ -139,6 +139,10 @@ use tako_protocol::note::{
     NoteListFiltersResult, NoteListParams, NoteListResult, NoteSaveAnswerParams, RepoWithNotes,
     WrittenBy,
 };
+use tako_protocol::notifier::{
+    About, AppInFrontParams, CanPost, NotificationButton, NotificationCanPostResult,
+    NotificationClearParams, NotificationLevel, NotificationPostParams, NotificationPostResult,
+};
 use tako_protocol::permission::{
     PermissionAnswerParams, PermissionAsked, PermissionClosed, PermissionId, PermissionListParams,
     PermissionListResult,
@@ -639,6 +643,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(mcp_server_messages());
     all.extend(bot_messages());
     all.extend(schedule_messages());
+    all.extend(notifier_messages());
     all.extend(sign_in_messages());
     all.extend(worktree_messages());
     all.extend(story_messages());
@@ -7744,6 +7749,57 @@ fn schedule_messages() -> Vec<(&'static str, String)> {
         (
             "schedule-output",
             notification(method::SCHEDULE_OUTPUT, the_backup_run()),
+        ),
+    ]
+}
+
+fn notifier_messages() -> Vec<(&'static str, String)> {
+    let failed = About::Schedule(backup_schedule());
+    vec![
+        (
+            "notification-listen-request",
+            request(method::NOTIFICATION_LISTEN, Some(value(Empty {}))),
+        ),
+        (
+            "notification-post-request",
+            request(
+                method::NOTIFICATION_POST,
+                Some(value(NotificationPostParams {
+                    key: failed.key(),
+                    kind: failed.kind(),
+                    title: "backup failed".to_string(),
+                    text: "exit 1".to_string(),
+                    level: NotificationLevel::TimeSensitive,
+                    sound: false,
+                    button: Some(NotificationButton::AskAnAgent),
+                })),
+            ),
+        ),
+        (
+            "notification-post-result",
+            result(NotificationPostResult { allowed: true }),
+        ),
+        (
+            "notification-clear",
+            notification(
+                method::NOTIFICATION_CLEAR,
+                NotificationClearParams {
+                    keys: vec![About::Session(session()).key(), About::Practice.key()],
+                },
+            ),
+        ),
+        (
+            "notification-can-post-result",
+            result(NotificationCanPostResult {
+                can_post: CanPost::NoNotifier,
+            }),
+        ),
+        (
+            "app-in-front-request",
+            request(
+                method::APP_IN_FRONT,
+                Some(value(AppInFrontParams { in_front: true })),
+            ),
         ),
     ]
 }

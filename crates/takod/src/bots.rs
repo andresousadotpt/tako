@@ -6,6 +6,7 @@ pub mod line;
 pub mod memory;
 pub mod paths;
 pub mod record;
+pub mod report;
 pub mod run;
 pub mod sandbox;
 pub mod scripts;
@@ -22,6 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use jiff::civil::Date;
 use tako_platform::sandbox::SandboxState;
+use tako_protocol::bot::BotId;
 use tako_protocol::method;
 use tako_protocol::types::{Empty, SessionId};
 use tokio::sync::{Notify, OnceCell};
@@ -31,6 +33,8 @@ use self::memory::Memory;
 use self::watch::{WatchedFile, WatchedValue};
 use self::webhooks::Webhooks;
 use crate::daemon::Daemon;
+use crate::notifications::Event;
+use crate::timer::key_of;
 
 #[derive(Default)]
 pub struct Bots {
@@ -148,6 +152,12 @@ impl Bots {
     fn live(&self) -> MutexGuard<'_, HashMap<SessionId, Live>> {
         self.live.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+pub fn pause(daemon: &Daemon, bot: &BotId, why: &str) {
+    let key = key_of(bot.repo.as_ref(), &bot.name);
+    daemon.timer().pause(&key, why.to_string());
+    daemon.notifications().tell(Event::bot_is_paused(bot, why));
 }
 
 pub fn changed(daemon: &Daemon) {

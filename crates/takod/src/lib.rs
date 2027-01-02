@@ -69,6 +69,8 @@ mod mode_methods;
 mod model_settings;
 mod note_methods;
 mod notes;
+mod notification_methods;
+pub mod notifications;
 mod numbered_file;
 mod only_holder;
 mod params;

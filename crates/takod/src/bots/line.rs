@@ -4,7 +4,7 @@ use jiff::SignedDuration;
 use tako_protocol::bot::StartedBy;
 
 use super::found::{self, Found};
-use super::{changed, heartbeat, run, webhooks};
+use super::{changed, heartbeat, pause, run, webhooks};
 use crate::daemon::Daemon;
 use crate::definitions::bot::Trigger;
 use crate::timer::{self, Kind, Watched, key_of, next_due};
@@ -64,7 +64,7 @@ async fn start_next_run(daemon: &Arc<Daemon>, bot: &Found, key: &str) {
     };
     let now = daemon.config().clock.now().timestamp();
     if comes_from_outside(&started_by) && !daemon.timer().may_start_again(key, now) {
-        daemon.timer().pause(key, TOO_OFTEN.to_string());
+        pause(daemon, &bot.id, TOO_OFTEN);
         return;
     }
     let started = run::start_from_the_line(daemon, bot, started_by.clone()).await;

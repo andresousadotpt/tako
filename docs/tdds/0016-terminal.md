@@ -205,6 +205,8 @@ Everything else gets `-32033`:
 | Start the app with a library of your own inside it      | The app runs with the Hardened Runtime, which keeps it out. `takod` refuses [an app without it](#other-code-in-the-app) |
 | Any case where macOS gives no token                     | No token, no terminal                                                                                                   |
 
+**The notifier passes the same check** with its own bundle ID, and then may only call what is for the notifier ([TDD 0033](0033-notifier.md#who-posts)). A program that said hello as `notifier` can never call `terminal.*`.
+
 **Which program is the app** depends on the build:
 
 - **A signed build** has the team ID in it, from `TAKO_TEAM_ID` when it's built. The caller's signature must have tako's bundle ID and that team. The signed `tako` CLI has another ID, so an arm can't use it.

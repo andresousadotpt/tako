@@ -11,7 +11,7 @@ use tako_platform::system_protection::{SystemIntegrityProtection, SystemProtecti
 use crate::agents::env::AgentEnvSetup;
 use crate::agents::installer::{Installer, NpmInstaller};
 use crate::agents::shipped::{SHIPPED, ShippedProfile};
-use crate::app_check::AppRule;
+use crate::app_check::{AppRule, Program};
 use crate::arms::kept_agent::Waits;
 use crate::clock::{Clock, SystemClock};
 use crate::definitions::loop_file::Loop;
@@ -22,6 +22,7 @@ use crate::language_servers::Limits;
 use crate::mcp::context::KEY_LINE;
 use crate::mcp::relay;
 use crate::meaning::{MODEL_PROGRAM, ModelSource};
+use crate::notifications::{NotifierApp, NotifierTimes, OpenNotifier};
 use crate::peer;
 use tako_platform::sandbox::{self, Sandbox};
 use tako_protocol::practice::WORDS_TIMEOUT;
@@ -100,6 +101,9 @@ pub struct Config {
     pub power: Arc<dyn PowerMode>,
     pub awake: Arc<dyn Awake>,
     pub app_rule: AppRule,
+    pub notifier_rule: AppRule,
+    pub notifier: Arc<dyn OpenNotifier>,
+    pub notifier_times: NotifierTimes,
     pub system_protection: Arc<dyn SystemProtection>,
     pub account: Option<Account>,
     pub language_servers: Limits,
@@ -140,7 +144,10 @@ impl Config {
             model_source: ModelSource::release(),
             power: Arc::new(SystemPowerMode),
             awake: Arc::new(SystemAwake),
-            app_rule: AppRule::of_this_build(),
+            app_rule: AppRule::of_this_build(Program::App),
+            notifier_rule: AppRule::of_this_build(Program::Notifier),
+            notifier: Arc::new(NotifierApp::next_to_takod()),
+            notifier_times: NotifierTimes::default(),
             system_protection: Arc::new(SystemIntegrityProtection),
             account: None,
             language_servers: Limits::default(),

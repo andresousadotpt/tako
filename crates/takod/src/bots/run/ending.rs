@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use tako_protocol::bot::{BotChanges, BotRunState, ConfigChange};
+use tako_protocol::bot::{BotChanges, BotId, BotRunState, ConfigChange};
 use tako_protocol::types::SessionId;
 
 use super::memory;
@@ -9,14 +9,15 @@ use super::old::delete_old_runs;
 use crate::arm_methods;
 use crate::bots::memory::cleanup::clean_up_when_due;
 use crate::bots::record::BotRecord;
+use crate::bots::report::first_line;
 use crate::bots::watch::{self, Change, Seen};
-use crate::bots::{self, Stretch, Watched, confine, record};
+use crate::bots::{self, Stretch, Watched, confine, found, record};
 use crate::daemon::Daemon;
 use crate::git::hooks::Hooks;
 use crate::git::{GitError, commit};
+use crate::notifications::Event;
 use crate::pull_requests::of_a_bot;
 use crate::sessions::file::SessionFile;
-use crate::timer::key_of;
 use crate::worktrees::Worktree;
 
 const LONGEST_TITLE: usize = 72;
@@ -79,8 +80,9 @@ pub async fn finish(daemon: &Arc<Daemon>, stretch: &Stretch, ending: Ending) {
         Some(watched) => config_changes(daemon, watched).await,
         None => Vec::new(),
     };
-    if !config_changes.is_empty() {
-        pause(daemon, session);
+    let changed_its_agent = !config_changes.is_empty();
+    if let Some(bot) = bot_of(daemon, session).filter(|_| changed_its_agent) {
+        bots::pause(daemon, &bot, CHANGED_ITS_AGENT);
     }
     let kept = match ending.state {
         BotRunState::Done => keep(daemon, session).await,
@@ -112,18 +114,37 @@ pub async fn finish(daemon: &Arc<Daemon>, stretch: &Stretch, ending: Ending) {
     daemon.bot_run_ended();
     bots::changed(daemon);
     if let Some(record) = record {
+        if !changed_its_agent {
+            tell_how_it_ended(daemon, &record).await;
+        }
         delete_old_runs(daemon, &record.bot).await;
         let daemon = Arc::clone(daemon);
         tokio::spawn(async move { clean_up_when_due(&daemon, &record.bot).await });
     }
 }
 
-fn pause(daemon: &Daemon, session: &SessionId) {
-    let record = daemon.session_file(session).ok().and_then(|file| file.bot);
-    if let Some(BotRecord { bot, .. }) = record {
-        let key = key_of(bot.repo.as_ref(), &bot.name);
-        daemon.timer().pause(&key, CHANGED_ITS_AGENT.to_string());
-    }
+fn bot_of(daemon: &Daemon, session: &SessionId) -> Option<BotId> {
+    Some(daemon.session_file(session).ok()?.bot?.bot)
+}
+
+async fn tell_how_it_ended(daemon: &Arc<Daemon>, record: &BotRecord) {
+    let (bot, why) = (&record.bot, record.why.as_deref());
+    let event = match record.state {
+        BotRunState::Working | BotRunState::Stopped => return,
+        BotRunState::Failed => Event::bot_failed(bot, why),
+        BotRunState::Stuck => {
+            let question = record.question.as_ref();
+            let question = question.map(|question| question.text.as_str());
+            Event::bot_is_stuck(bot, question.or(why))
+        }
+        BotRunState::Done => {
+            let found = found::one(daemon, bot).await.ok();
+            let reports = found.and_then(|found| found.read.ok()?.reports);
+            let report = record.report.as_deref().and_then(first_line);
+            Event::bot_is_done(bot, report.unwrap_or_default(), reports)
+        }
+    };
+    daemon.notifications().tell(event);
 }
 
 async fn end_what_it_left_running(daemon: &Daemon, session: &SessionId) -> bool {
@@ -226,11 +247,7 @@ async fn commit(
 }
 
 fn commit_message(bot: &str, report: &str) -> String {
-    let first = report
-        .lines()
-        .map(|line| line.trim_start_matches(['#', '-', '*', ' ']).trim_end())
-        .find(|line| !line.is_empty());
-    let Some(first) = first else {
+    let Some(first) = first_line(report) else {
         return format!("Work by the bot {bot}");
     };
     if first.chars().count() <= LONGEST_TITLE {

@@ -8,9 +8,9 @@ use std::time::Duration;
 use jiff::{SignedDuration, Timestamp};
 use tako_protocol::bot::{CantCheck, StartedBy};
 
-use super::changed;
 use super::found::Found;
 use super::line::key_of_bot;
+use super::{changed, pause};
 use crate::daemon::Daemon;
 use crate::definitions::bot::{Bot, Heartbeat, Trigger, Watches};
 
@@ -159,8 +159,7 @@ async fn look(daemon: &Arc<Daemon>, found: &Found, bot: &Bot) {
     let is_news = heartbeats.ends(&key, cant.clone(), now) || started_by.is_some();
     let runs_a_command = matches!(heartbeat.watches, Watches::Command(_));
     if let Some(why) = cant.filter(|_| runs_a_command && heartbeats.failed_too_often(&key)) {
-        let why = format!("{FAILED_TOO_OFTEN} {why}");
-        daemon.timer().pause(&key, why);
+        pause(daemon, &found.id, &format!("{FAILED_TOO_OFTEN} {why}"));
         changed(daemon);
         return;
     }

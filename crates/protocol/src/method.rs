@@ -8,6 +8,11 @@ pub const STOP_ALL: &str = "takod.stop_all";
 pub const SESSION_OPEN: &str = "session.open";
 pub const SESSION_LIST: &str = "session.list";
 pub const APP_SHOW_SESSION: &str = "app.show_session";
+pub const APP_IN_FRONT: &str = "app.in_front";
+pub const NOTIFICATION_LISTEN: &str = "notification.listen";
+pub const NOTIFICATION_POST: &str = "notification.post";
+pub const NOTIFICATION_CLEAR: &str = "notification.clear";
+pub const NOTIFICATION_CAN_POST: &str = "notification.can_post";
 pub const SECRET_SET: &str = "secret.set";
 pub const SECRET_CHECK: &str = "secret.check";
 pub const SECRET_DELETE: &str = "secret.delete";
@@ -283,6 +288,10 @@ pub fn is_about_pull_requests(method: &str) -> bool {
 
 pub fn is_about_your_folder(method: &str) -> bool {
     method.starts_with(FOLDER_METHODS)
+}
+
+pub fn is_only_for_the_notifier(method: &str) -> bool {
+    method == NOTIFICATION_LISTEN
 }
 
 pub fn is_only_for_the_app(method: &str) -> bool {

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::definition::NewDefinitionPlace;
+use tako_protocol::notifier::About;
 use tako_protocol::schedule::{
     CronRead, RUNS_IN_A_ROW, RunCause, RunId, Schedule, ScheduleAddParams, ScheduleAdded,
     ScheduleContent, ScheduleFields, ScheduleId, ScheduleList, ScheduleLog, SchedulePlace,
@@ -132,7 +133,9 @@ pub async fn saw_run(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty
     let run: RunId = field(params.as_ref(), "run")?;
     let found = find(&daemon, params.as_ref()).await?;
     let marking = Arc::clone(&daemon);
+    let about = About::Schedule(found.id.clone());
     in_background(move || mark_as_seen(&marking, &found.id, &run)).await??;
+    daemon.notifications().clear(&about);
     schedules::changed(&daemon);
     Ok(Empty {})
 }
@@ -288,7 +291,9 @@ pub async fn delete(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
         until_it_ends.await;
     }
     let deleting = Arc::clone(&daemon);
+    let about = About::Schedule(found.id.clone());
     in_background(move || delete_file_and_runs(&deleting, &found)).await??;
+    daemon.notifications().clear(&about);
     schedules::changed(&daemon);
     Ok(Empty {})
 }

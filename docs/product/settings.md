@@ -122,6 +122,8 @@ Each event goes to a macOS notification, stays in tako, or is off.
 | Arms finish and your guess waits | In tako only |
 | Practice items are ready         | In tako only |
 
+In `settings.yaml`, `notify` holds one line per event: `bot_stuck`, `bot_done`, `schedule_fails`, `guess_waits`, and `practice_ready`. Each is `notification`, `in-tako`, or `off`. `focus` and `sound` are in there too, each `on` or `off`.
+
 - A bot's file can change where its own reports go. See [How a bot works](bots/README.md#how-a-bot-works).
 - **A failed or paused bot** counts as stuck: it waits for you.
 - **While tako is in front,** you get no macOS notification. The sidebar shows what needs you.

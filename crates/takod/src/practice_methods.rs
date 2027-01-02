@@ -16,6 +16,8 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::task::Confidence;
 use tako_protocol::types::{Empty, SessionId};
 use tako_protocol::{RpcError, method};
+use tokio::task::spawn_blocking;
+use tokio::time::sleep;
 
 use crate::daemon::Daemon;
 use crate::learner;
@@ -449,11 +451,27 @@ fn can_open(item: &Item) -> bool {
     item.head.format == Format::Drill && !has_changed(item)
 }
 
+pub fn count_on_each_new_day(daemon: &Arc<Daemon>) {
+    let daemon = Arc::clone(daemon);
+    tokio::spawn(async move {
+        let mut counted = None;
+        loop {
+            let today = Clock::of(&daemon).now().today();
+            if counted.replace(today) != Some(today) {
+                let counting = Arc::clone(&daemon);
+                let _ = spawn_blocking(move || notify_changed(&counting)).await;
+            }
+            sleep(daemon.config().look_at_the_clock_every).await;
+        }
+    });
+}
+
 pub fn notify_changed(daemon: &Daemon) {
     let clock = Clock::of(daemon);
     match daemon.practice().queue(&clock.now()) {
         Ok(queue) => {
             let ready = queue.ready.len();
+            daemon.notifications().practice_items_are_ready(ready);
             daemon.notify_apps(method::PRACTICE_CHANGED, PracticeChanged { ready });
         }
         Err(error) => tracing::warn!(%error, "can't count the ready practice items"),

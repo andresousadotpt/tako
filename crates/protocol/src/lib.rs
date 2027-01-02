@@ -38,6 +38,7 @@ pub mod mode;
 pub mod model;
 pub mod name_match;
 pub mod note;
+pub mod notifier;
 pub mod permission;
 pub mod practice;
 pub mod progress;
@@ -69,5 +70,5 @@ pub use message::{Message, Notification, Outcome, Request, Response};
 pub use start::{LaunchError, Launcher, StartError, connect_or_start};
 pub use takod::{Incoming, Listener, Takod};
 
-pub const PROTOCOL: u32 = 153;
+pub const PROTOCOL: u32 = 154;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

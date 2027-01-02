@@ -14,6 +14,7 @@ use tako_protocol::bot::{
     Bot, BotContent, BotFields, BotId, BotList, BotRuns, BotStarted, BotTrigger, Face,
     SandboxCheck, StartedBy,
 };
+use tako_protocol::notifier::About;
 use tako_protocol::types::{Empty, SessionId};
 
 use crate::bots::found::{self, Found};
@@ -123,6 +124,7 @@ pub async fn set_on(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
     }
     let changing = Arc::clone(&daemon);
     in_background(move || found.turn(&changing, on)).await??;
+    daemon.notifications().clear(&About::Bot(bot));
     bots::changed(&daemon);
     Ok(Empty {})
 }

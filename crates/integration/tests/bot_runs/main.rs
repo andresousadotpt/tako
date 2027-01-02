@@ -5,6 +5,8 @@ mod heartbeat;
 mod its_loop;
 mod line;
 mod memory;
+#[cfg(debug_assertions)]
+mod notifications;
 mod pull_requests;
 mod webhook;
 
@@ -31,7 +33,7 @@ use tako_protocol::types::ClientKind;
 use tako_testkit::fake_agent::FakeAgentProfile;
 use tako_testkit::{MemorySecretStore, TempHome};
 use takod::app_check::AppRule;
-use takod::{BotTimes, Clock, SystemClock};
+use takod::{BotTimes, Clock, Config, SystemClock};
 use tempfile::TempDir;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
@@ -149,6 +151,7 @@ struct Setup<'a> {
     polls_every: Option<Duration>,
     loop_file: &'a str,
     in_the_loop: &'a [InTheLoop<'a>],
+    changes: Box<dyn Fn(&mut Config) + 'a>,
 }
 
 impl Default for Setup<'_> {
@@ -168,6 +171,7 @@ impl Default for Setup<'_> {
             polls_every: None,
             loop_file: "",
             in_the_loop: &[],
+            changes: Box::new(|_| {}),
         }
     }
 }
@@ -293,6 +297,7 @@ impl ABot {
                 config.poll_pull_requests_every = every;
             }
             config.gh = setup.gh.unwrap_or(config.gh.clone());
+            (setup.changes)(config);
         });
         let app = takod.connect_as(ClientKind::App);
         ABot {

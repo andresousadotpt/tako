@@ -15,7 +15,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 
 use crate::activity_methods;
-use crate::app_check::{AppGate, SentBefore};
+use crate::app_check::{AppGate, Program, SentBefore};
 use crate::arm_file_methods;
 use crate::arm_methods;
 use crate::arm_off_methods;
@@ -48,6 +48,7 @@ use crate::mcp;
 use crate::mcp_methods;
 use crate::mode_methods;
 use crate::note_methods;
+use crate::notification_methods;
 use crate::only_holder::close_unless_only_holder;
 use crate::params::field;
 use crate::peer;
@@ -98,10 +99,8 @@ pub async fn serve_connection(daemon: Arc<Daemon>, stream: UnixStream) {
         daemon: Arc::clone(&daemon),
         outbox,
         phase: Phase::AwaitingHello,
-        gate: AppGate::new(
-            daemon.config().app_rule.clone(),
-            Arc::clone(&daemon.config().system_protection),
-        ),
+        program: Program::App,
+        gate: gate_for(Program::App, &daemon),
         text_searches: TextSearches::default(),
         symbol_search: NewestSymbolSearch::default(),
     };
@@ -120,6 +119,15 @@ pub async fn serve_connection(daemon: Arc<Daemon>, stream: UnixStream) {
             let _ = writer.shutdown().await;
         }
     }
+}
+
+fn gate_for(program: Program, daemon: &Daemon) -> AppGate {
+    let config = daemon.config();
+    let rule = match program {
+        Program::App => &config.app_rule,
+        Program::Notifier => &config.notifier_rule,
+    };
+    AppGate::new(rule.clone(), Arc::clone(&config.system_protection))
 }
 
 fn process_of(stream: &UnixStream) -> Option<u32> {
@@ -167,6 +175,7 @@ struct Connection {
     daemon: Arc<Daemon>,
     outbox: Outbox,
     phase: Phase,
+    program: Program,
     gate: AppGate,
     text_searches: TextSearches,
     symbol_search: NewestSymbolSearch,
@@ -222,10 +231,13 @@ impl Connection {
                 method::APP_CHECK_START | method::APP_CHECK_FINISH => {
                     self.check_app(request, reader).await;
                 }
-                method if method::is_only_for_the_app(method) => {
-                    return self.handle_app_request(request, sent_before, reader);
-                }
-                _ => self.handle_request(request),
+                method => match Program::that_may_call(method) {
+                    Some(program) => {
+                        let sender = (program, sent_before);
+                        return self.handle_checked_request(request, sender, reader);
+                    }
+                    None => self.handle_request(request),
+                },
             },
             Ok(Message::Response(response)) => self.daemon.deliver_reply(self.id, response),
             Ok(Message::Notification(_)) => {}
@@ -256,15 +268,16 @@ impl Connection {
         self.reply(id, passed.map(|()| Empty {}));
     }
 
-    fn handle_app_request(
+    fn handle_checked_request(
         &mut self,
         request: Request,
-        sent_before: SentBefore,
+        (wanted, sent_before): (Program, SentBefore),
         reader: &BufReader<OwnedReadHalf>,
     ) -> Option<AttachRequest> {
         let read_half: &UnixStream = reader.get_ref().as_ref();
         let admitted = self
             .check_phase(&request.method)
+            .and_then(|()| self.check_program(wanted))
             .and_then(|()| self.gate.admit(read_half.as_fd(), sent_before));
         let id = request.id;
         let attach = match admitted {
@@ -283,6 +296,14 @@ impl Connection {
                 self.reply::<Empty>(id, Err(error));
                 None
             }
+        }
+    }
+
+    fn check_program(&self, wanted: Program) -> Result<(), RpcError> {
+        if self.program == wanted {
+            Ok(())
+        } else {
+            Err(RpcError::only_the_app())
         }
     }
 
@@ -306,6 +327,16 @@ impl Connection {
                 self.daemon.stop(StopReason::StopAll);
             }
             method::SESSION_OPEN => self.open_session(id, params),
+            method::NOTIFICATION_LISTEN => {
+                self.reply(id, Ok(notification_methods::listen(&self.daemon, self.id)));
+            }
+            method::NOTIFICATION_CAN_POST => {
+                self.reply(id, Ok(notification_methods::can_post(&self.daemon)));
+            }
+            method::APP_IN_FRONT => {
+                let told = notification_methods::in_front(&self.daemon, self.id, params);
+                self.reply(id, told);
+            }
             method::SESSION_LIST => self.reply(id, Ok(self.daemon.list_sessions())),
             method::SECRET_SET | method::SECRET_CHECK | method::SECRET_DELETE => {
                 self.answer_secret_call(id, &request.method, params);
@@ -1012,6 +1043,7 @@ impl Connection {
             Ok(hello) => hello,
             Err(error) => return self.reply::<Empty>(id, Err(error)),
         };
+        self.becomes(Program::of(hello.client));
         let protocol_matches = hello.protocol == PROTOCOL;
         self.phase = if protocol_matches {
             Phase::Ready
@@ -1030,6 +1062,13 @@ impl Connection {
         if let Some(session) = session_to_show {
             let daemon = Arc::clone(&self.daemon);
             tokio::spawn(async move { daemon.show_in_app(session).await });
+        }
+    }
+
+    fn becomes(&mut self, program: Program) {
+        if self.program != program {
+            self.program = program;
+            self.gate = gate_for(program, &self.daemon);
         }
     }
 

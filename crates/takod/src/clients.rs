@@ -109,6 +109,16 @@ impl Clients {
         Some(newest_app.ask(method, params))
     }
 
+    pub fn ask(
+        &mut self,
+        connection: ConnectionId,
+        method: &str,
+        params: Value,
+    ) -> Option<oneshot::Receiver<Outcome>> {
+        let client = self.by_connection.get_mut(&connection)?;
+        Some(client.ask(method, params))
+    }
+
     pub fn deliver(&mut self, connection: ConnectionId, response: Response) {
         let Some(id) = response.id else {
             return;

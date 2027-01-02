@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use tako_protocol::RpcError;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::bot::{BotId, BotRun, BotRunState};
+use tako_protocol::notifier::About;
 use tako_protocol::types::SessionId;
 
 use super::Daemon;
@@ -22,10 +23,12 @@ impl Daemon {
     pub fn open_bot_run(&self, new: NewBotRun) -> Result<Stretch, RpcError> {
         let mut shared = self.shared();
         refuse_with_no_room(&shared.sessions, &new.record.bot)?;
+        let about = About::Bot(new.record.bot.clone());
         let opened = shared.sessions.open_for_a_bot(new).map_err(|error| {
             RpcError::internal(format!("Can't write the session file: {error}"))
         })?;
         let stretch = self.bots.begins(&opened.session);
+        self.notifications.clear(&about);
         shared.work.bots += 1;
         self.stay_awake_for(shared.work);
         shared.notify_status_changed(&self.terminals);
@@ -54,6 +57,7 @@ impl Daemon {
             }
         });
         let stretch = self.bots.begins(run);
+        self.notifications.clear(&About::Bot(record.bot));
         shared.work.bots += 1;
         self.stay_awake_for(shared.work);
         shared.notify_status_changed(&self.terminals);
@@ -86,6 +90,7 @@ impl Daemon {
             record.state = BotRunState::Stopped;
             record.why = None;
         });
+        self.notifications.clear(&About::Bot(bot.clone()));
         true
     }
 

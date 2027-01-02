@@ -3,6 +3,8 @@ pub mod arms;
 pub mod chat_model;
 pub mod clock;
 pub mod development_build;
+#[cfg(debug_assertions)]
+pub mod fake_notifier;
 pub mod git;
 pub mod language_servers;
 pub mod lesson_answers;

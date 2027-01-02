@@ -3,28 +3,36 @@ use std::{env, fs};
 
 use tako_platform::caller::AuditToken;
 
-use super::{AppRule, Refusal, TEAM_ID};
+use super::{AppRule, Program, Refusal, TEAM_ID};
 
 pub const COPIES: &str = "Library/Application Support/tako/development";
 const APP_PROGRAM: &str = "tako-app";
+const NOTIFIER_PROGRAM: &str = "tako Notifier.app/Contents/MacOS/tako-notifier";
 const _: () = assert!(
     TEAM_ID.is_none(),
     "a build with TAKO_TEAM_ID can't hold the check for development builds"
 );
 
-pub fn app_next_to_takod() -> AppRule {
+pub fn next_to_takod(program: Program) -> AppRule {
     env::current_exe()
         .ok()
         .zip(env::home_dir())
-        .and_then(|(takod, home)| app_in_the_copy(&takod, &home))
+        .and_then(|(takod, home)| in_the_copy(program, &takod, &home))
         .map_or(AppRule::InBuildFolder, AppRule::Development)
 }
 
-fn app_in_the_copy(takod: &Path, home: &Path) -> Option<PathBuf> {
+fn in_the_copy(program: Program, takod: &Path, home: &Path) -> Option<PathBuf> {
     let takod = fs::canonicalize(takod).ok()?;
     let copies = fs::canonicalize(home).ok()?.join(COPIES);
     let copy = takod.parent()?;
-    (copy.parent()? == copies).then(|| copy.join(APP_PROGRAM))
+    (copy.parent()? == copies).then(|| copy.join(path_of(program)))
+}
+
+fn path_of(program: Program) -> &'static str {
+    match program {
+        Program::App => APP_PROGRAM,
+        Program::Notifier => NOTIFIER_PROGRAM,
+    }
 }
 
 pub fn check_app(caller: &AuditToken, app: &Path) -> Result<(), Refusal> {
@@ -103,14 +111,22 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let copies = home.path().join(COPIES);
         let copy = copies.join("a1b2");
-        let app = app_in_the_copy(&takod_in(&copy), home.path()).unwrap();
-        assert_eq!(app, fs::canonicalize(copy).unwrap().join(APP_PROGRAM));
+        let takod = takod_in(&copy);
+        let copy = fs::canonicalize(copy).unwrap();
+        for (program, path) in [
+            (Program::App, APP_PROGRAM),
+            (Program::Notifier, NOTIFIER_PROGRAM),
+        ] {
+            let found = in_the_copy(program, &takod, home.path());
+            assert_eq!(found, Some(copy.join(path)));
+        }
         for folder in [
             home.path().join("repos/tako/target/debug"),
             copies.clone(),
             copies.join("a1b2/deeper"),
         ] {
-            assert_eq!(app_in_the_copy(&takod_in(&folder), home.path()), None);
+            let takod = takod_in(&folder);
+            assert_eq!(in_the_copy(Program::App, &takod, home.path()), None);
         }
     }
 
@@ -124,6 +140,6 @@ mod tests {
         symlink(&repo, &copies).unwrap();
         let takod = copies.join("a1b2/takod");
         assert!(takod.is_file());
-        assert_eq!(app_in_the_copy(&takod, home.path()), None);
+        assert_eq!(in_the_copy(Program::App, &takod, home.path()), None);
     }
 }

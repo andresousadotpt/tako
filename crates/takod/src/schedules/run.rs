@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use futures::future::join_all;
 use jiff::Timestamp;
 use tako_crash::hide_home;
+use tako_protocol::notifier::About;
 use tako_protocol::schedule::{
     RunCause, RunId, RunOutcome, ScheduleId, ScheduleRun, ScheduleRunParams,
 };
@@ -14,6 +15,7 @@ use tokio::sync::watch;
 use super::found::Found;
 use super::output::{KeptEnd, Output};
 use crate::daemon::Daemon;
+use crate::notifications::Event;
 use crate::script::{self, Ended, Script};
 use crate::switches::check_trust;
 
@@ -86,6 +88,9 @@ pub async fn start(
     });
     drop(live);
     daemon.schedule_started();
+    daemon
+        .notifications()
+        .clear(&About::Schedule(found.id.clone()));
     keep(daemon, &found.id, &run);
     super::tell_apps(daemon);
     let id = run.id.clone();
@@ -174,6 +179,9 @@ impl Running {
             ..self.run
         };
         keep(&self.daemon, &self.schedule, &ended);
+        if let Some(event) = Event::schedule_failed(&self.schedule, &ended.outcome) {
+            self.daemon.notifications().tell(event);
+        }
         self.daemon.schedules().live().remove(&self.schedule);
         super::tell_apps(&self.daemon);
         self.daemon.schedule_ended();

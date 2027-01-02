@@ -8,7 +8,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use subtle::ConstantTimeEq;
 use tako_platform::caller::{AuditToken, SocketEnd, waiting_bytes};
 use tako_platform::system_protection::SystemProtection;
-use tako_protocol::RpcError;
+use tako_protocol::types::ClientKind;
+use tako_protocol::{RpcError, method};
 
 use crate::only_holder::becomes_true;
 
@@ -20,8 +21,39 @@ use refusal::Refusal;
 
 const CODE_BYTES: usize = 32;
 const TEAM_ID_CHARACTERS: usize = 10;
-const BUNDLE_ID: &str = "io.github.andresousadotpt.tako";
+const APP_BUNDLE_ID: &str = "io.github.andresousadotpt.tako";
+const NOTIFIER_BUNDLE_ID: &str = "io.github.andresousadotpt.tako.notifier";
 const TEAM_ID: Option<&str> = option_env!("TAKO_TEAM_ID");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Program {
+    App,
+    Notifier,
+}
+
+impl Program {
+    pub fn of(client: ClientKind) -> Program {
+        match client {
+            ClientKind::Notifier => Program::Notifier,
+            ClientKind::App | ClientKind::Cli | ClientKind::Test => Program::App,
+        }
+    }
+
+    pub fn that_may_call(method: &str) -> Option<Program> {
+        if method::is_only_for_the_notifier(method) {
+            Some(Program::Notifier)
+        } else {
+            method::is_only_for_the_app(method).then_some(Program::App)
+        }
+    }
+
+    fn bundle_id(self) -> &'static str {
+        match self {
+            Program::App => APP_BUNDLE_ID,
+            Program::Notifier => NOTIFIER_BUNDLE_ID,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppRule {
@@ -38,33 +70,34 @@ pub enum AppRule {
 }
 
 impl AppRule {
-    pub fn of_this_build() -> AppRule {
+    pub fn of_this_build(program: Program) -> AppRule {
         match TEAM_ID {
-            Some(team) => AppRule::signed_by(team),
-            None => AppRule::without_signature(),
+            Some(team) => AppRule::signed_by(team, program),
+            None => AppRule::without_signature(program),
         }
     }
 
-    fn signed_by(team: &str) -> AppRule {
+    fn signed_by(team: &str, program: Program) -> AppRule {
         let is_team_id = team.len() == TEAM_ID_CHARACTERS
             && team.bytes().all(|byte| byte.is_ascii_alphanumeric());
         if !is_team_id {
             return AppRule::NoProgram;
         }
+        let bundle_id = program.bundle_id();
         AppRule::Signed {
             requirement: format!(
-                r#"anchor apple generic and identifier "{BUNDLE_ID}" and certificate leaf[subject.OU] = "{team}""#
+                r#"anchor apple generic and identifier "{bundle_id}" and certificate leaf[subject.OU] = "{team}""#
             ),
         }
     }
 
     #[cfg(debug_assertions)]
-    fn without_signature() -> AppRule {
-        development::app_next_to_takod()
+    fn without_signature(program: Program) -> AppRule {
+        development::next_to_takod(program)
     }
 
     #[cfg(not(debug_assertions))]
-    fn without_signature() -> AppRule {
+    fn without_signature(_: Program) -> AppRule {
         AppRule::NoProgram
     }
 
@@ -299,13 +332,25 @@ mod tests {
 
     #[test]
     fn a_signed_rule_needs_a_real_team_id() {
-        let AppRule::Signed { requirement } = AppRule::signed_by("ABCDE12345") else {
+        let AppRule::Signed { requirement } = AppRule::signed_by("ABCDE12345", Program::App) else {
             panic!("a team ID gives a signed rule");
         };
-        assert!(requirement.contains(BUNDLE_ID) && requirement.contains("ABCDE12345"));
+        let app = format!(r#"identifier "{APP_BUNDLE_ID}""#);
+        assert!(requirement.contains(&app) && requirement.contains("ABCDE12345"));
         for team in ["", "ABC", "ABCDE1234\"", "ABCDE123456"] {
-            assert_eq!(AppRule::signed_by(team), AppRule::NoProgram, "{team}");
+            let rule = AppRule::signed_by(team, Program::App);
+            assert_eq!(rule, AppRule::NoProgram, "{team}");
         }
+    }
+
+    #[test]
+    fn the_notifier_isnt_the_app() {
+        let AppRule::Signed { requirement } = AppRule::signed_by("ABCDE12345", Program::Notifier)
+        else {
+            panic!("a team ID gives a signed rule");
+        };
+        let notifier = format!(r#"identifier "{NOTIFIER_BUNDLE_ID}""#);
+        assert!(requirement.contains(&notifier));
     }
 
     #[cfg(target_os = "macos")]
@@ -339,7 +384,7 @@ mod tests {
         for rule in [
             AppRule::Development(PathBuf::from("/bin/cat")),
             AppRule::Development(PathBuf::from("/no/such/program")),
-            AppRule::signed_by("ABCDE12345"),
+            AppRule::signed_by("ABCDE12345", Program::App),
             AppRule::NoProgram,
         ] {
             assert_refused(run(gate(rule).send_code(ours.as_fd(), None)));
