@@ -14,3 +14,5 @@ Exports of the page "7 Delegate to a bot" in [mockups.figcraft](../../mockups.fi
 10. [275-bots-runs-and-memory-dark.png](275-bots-runs-and-memory-dark.png): the same in dark
 11. [276-bots-new-and-settings.png](276-bots-new-and-settings.png): a new bot, a webhook, and a bot's settings
 12. [276-bots-new-and-settings-dark.png](276-bots-new-and-settings-dark.png): the same in dark
+13. [277-bots-edit-and-changes.png](277-bots-edit-and-changes.png): what **Edit**, **Change**, and **+ Rule** open, and the changes of a run
+14. [277-bots-edit-and-changes-dark.png](277-bots-edit-and-changes-dark.png): the same in dark
