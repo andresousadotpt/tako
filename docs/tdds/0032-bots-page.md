@@ -1,6 +1,6 @@
 # 0032 Bots page
 
-**Status:** Accepted · 2027-01-01
+**Status:** Done · 2027-01-02
 
 ## Context
 
@@ -12,6 +12,7 @@ The screens:
 - [Screen 274](../../design/previews/delegate-to-a-bot/274-bots-list-and-chat.png): the list and the chat in every state.
 - [Screen 275](../../design/previews/delegate-to-a-bot/275-bots-runs-and-memory.png): the Runs and Memory tabs.
 - [Screen 276](../../design/previews/delegate-to-a-bot/276-bots-new-and-settings.png): **+ New bot**, the webhook's steps, and the Settings tab.
+- [Screen 277](../../design/previews/delegate-to-a-bot/277-bots-edit-and-changes.png): what **Edit**, **Change**, and **+ Rule** open, and a run's changes.
 - [Screen 15](../../design/previews/delegate-to-a-bot/15-bot-memory.png): the facts of all bots that wait for you.
 - [Screen 26](../../design/previews/onboarding/26-bots-empty.png): no bots yet, with three ideas.
 
@@ -78,6 +79,16 @@ The sidebar says "1 stuck" in amber while a bot waits for you. Nothing else is c
 - **A bot that wants to forget a fact** asks with **Forget it** and **Keep it**, so "Keep" never removes something.
 - **Ask an agent** is next to each bot whose newest run failed, on that page and in its chat. It sends what the chat shows, and the bot's file when tako no longer has the arm.
 
+### What a run changed
+
+**Show the changes** is under a report when the run left changed files, in the chat and in **Runs**. The diff takes the place of the tab's content. The tabs stay above it, and the message box is hidden.
+
+- **It's the diff of a session:** the same story, folds, and **Ask an agent** when it can't load.
+- **A file opens in the editor** over the whole area. When you close it, you're back in the diff.
+- **‹ Back to the report**, a tab, or another bot closes it.
+- **When you deleted the run's worktree,** it says "These changes are gone".
+- **Only one view reads changes at a time.** `takod` watches the worktrees of one session for each app, so the page stops its watch before a session opens.
+
 ### New bot
 
 You write a goal, and check its name and what starts it. The rest gets the defaults of [ADR 0018](../adrs/0018-bot-files.md#bot-file), like Ask and no MCP servers.
@@ -97,7 +108,13 @@ Each row changes one field of the bot's file. `takod` makes the change, not the 
 4. It reads the result with the checks of `tako check`. A file that fails isn't written, and the app shows why.
 5. In a repo, your trust stays for the rest of its config, as when you save an arm.
 
-**Who can pick what.** `bot.list` says why a bot reads text from strangers: its trigger, or its MCP servers. With a reason, Auto review and Full access are gray. When you add a server to a bot in one of these modes, the app asks you to change the mode first.
+**The goal** opens in its row with **Edit**. The editor keeps the hash of the file you started from, so a change on disk meanwhile isn't lost: the save fails once, and your words stay.
+
+**+ Rule** adds one line at the end of the list: **Allow** or **Deny**, and the rule. The app checks that it starts with a known type and has something in its brackets. `takod` checks the rest when you save. A rule that asks can only come from the file.
+
+**What starts it** opens in a dialog with **Change**, with the same choices as for a new bot. After a change to GitHub, the webhook's steps open.
+
+**Who can pick what.** `bot.list` says why a bot reads text from strangers: its trigger, or its MCP servers. With a reason, Auto review and Full access are gray. When you add a server to a bot in one of these modes, the app asks you to change the mode first. The same goes for a trigger that reads such text.
 
 **A face.** The app cuts the middle square out of your image, scales it to 256 × 256, and sends it as PNG. macOS reads the image, so it can be any format that Preview opens, like HEIC. `takod` checks its type and that it has at most 1 MB, and writes it to `faces/<name>.png` next to the bot's file. An animated GIF becomes a still picture.
 
@@ -124,6 +141,7 @@ Only the app can send the ones from `bot.send` to `bot_memory.forget`. So no arm
 | Part                      | Its job                                                                                        |
 | ------------------------- | ---------------------------------------------------------------------------------------------- |
 | `bots_page/`              | The list, the header, and the tabs. One file per tab. `line` picks what a bot says in the list |
+| `bots_page/changes.rs`    | The diff of a run, in place of the chat or the runs                                            |
 | `bots_page/runs/`         | The runs, and the bar above an older one                                                       |
 | `bots_page/chat/`         | The rows, the cards at the end of a run, what tako blocked, and the message box                |
 | `bots_page/new/`          | The form of a new bot, with its name and where it lives                                        |
@@ -148,6 +166,7 @@ Only the app can send the ones from `bot.send` to `bot_memory.forget`. So no arm
 | The file changed while you edited it     | "pr-watcher.md changed on disk", and the new values          |
 | You start or answer a bot while 3 work   | "3 bots work already. Stop one, or try again later."         |
 | The name is taken, or has a wrong letter | A line under the field. **Create** is off                    |
+| tako can't read a new rule               | An orange line under the field. **Add** is off               |
 | The image isn't a picture, or is too big | A line in the face picker. The face stays                    |
 | `takod` can't list the bots              | The same box as on the Schedules page, with **Try again**    |
 
@@ -168,7 +187,7 @@ Only the app can send the ones from `bot.send` to `bot_memory.forget`. So no arm
 - **Tests:**
     - **Unit:** which line a bot shows, and each field that `bot.save` changes, with a comment next to it. A mode that a bot can't have. A rule that isn't in the run's list. The name from a goal.
     - **End to end:** a new bot runs to its report. Your message while it works, when it's stuck, and when it's done. Allow and run again. Delete.
-    - **UI:** each state of screens 7, 15, 26, 274, 275, and 276.
+    - **UI:** each state of screens 7, 15, 26, 274, 275, 276, and 277.
     - **Only the app:** the end-to-end tests let the test's own program be the app, so they also send the messages that only the signed app can send.
 
 ## Plan
@@ -176,20 +195,20 @@ Only the app can send the ones from `bot.send` to `bot_memory.forget`. So no arm
 1. **Messages for the chat.** `bot.list` with the newest run, `bot.send`, and `bot.allow_and_run`. Done, since [TDD 0030](0030-bots.md#your-messages) has them too.
 2. **Messages to set up.** `bot.list` with every field, the file's hash, and why a bot reads text from strangers. `bot.add`, `bot.save`, `bot.set_face`, `bot.delete`, and the two for memory. Done.
 3. **The list and the goal card,** with **Start now**, **Stop**, **Turn on** (#128), and what goes wrong. Done.
-4. **The chat.** The rows, the cards at the end of a run, and your messages. Done, except for **Show the changes** (see [Open](#open)).
-5. **Runs.** Done, except for **Show the changes**.
+4. **The chat.** The rows, the cards at the end of a run, and your messages. Done.
+5. **Runs.** Done.
 6. **Memory,** and **Memory to review** (#65). Done.
 7. **New bot,** the webhook's steps, and the page with no bots. Done.
-8. **Settings,** faces, and delete. Done, except for **Edit**, **Change**, and **+ Rule** (see [Open](#open)).
-9. **The side-by-side check** against the six screens, in light and dark, with `make previews`.
+8. **Settings,** faces, and delete. Done.
+9. **The side-by-side check** against the seven screens, in light and dark, with `make previews`. Done.
 
 ## Open
 
-- **Is [screen 277](../../design/previews/delegate-to-a-bot/277-bots-edit-and-changes.png) right?** It draws what **Edit**, **Change**, and **+ Rule** open in the Settings tab, and where **Show the changes** goes. The build waits for it. Until then, **Open file** in the **⋯** menu is how you change these three.
+Nothing.
 
 What @andresousadotpt decided on 2027-01-02:
 
-- **Screens [274](../../design/previews/delegate-to-a-bot/274-bots-list-and-chat.png), [275](../../design/previews/delegate-to-a-bot/275-bots-runs-and-memory.png), and [276](../../design/previews/delegate-to-a-bot/276-bots-new-and-settings.png)** show how the page looks.
+- **Screens [274](../../design/previews/delegate-to-a-bot/274-bots-list-and-chat.png), [275](../../design/previews/delegate-to-a-bot/275-bots-runs-and-memory.png), [276](../../design/previews/delegate-to-a-bot/276-bots-new-and-settings.png), and [277](../../design/previews/delegate-to-a-bot/277-bots-edit-and-changes.png)** show how the page looks.
 - **Delete also removes the bot's memory.** The card says so before you click.
 - **A bot that you make in a repo is on from the start,** like a schedule.
 

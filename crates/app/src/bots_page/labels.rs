@@ -98,6 +98,9 @@ pub const OPEN_THE_CHAT: &str = "Open the chat";
 pub const BACK_TO_NOW: &str = "Back to now";
 pub const HOW_MANY_RUNS_STAY: &str =
     "tako keeps 50 runs, and each one that waits for you or has an open PR.";
+pub const SHOW_THE_CHANGES: &str = "Show the changes";
+pub const BACK_TO_THE_REPORT: &str = "‹ Back to the report";
+pub const CHANGES_ARE_GONE: &str = "These changes are gone";
 const NO_CHANGES: &str = "No changes";
 pub const READS_IT_NEXT: &str = "Working: it reads it after this turn";
 pub const GOES_ON_WITH_IT: &str = "Stuck: it goes on with your answer";
@@ -302,6 +305,23 @@ pub fn done_in(run: &BotRun) -> String {
     match ended.and_then(|ended| so_far(&run.started, &ended)) {
         Some(time) => format!("Done · {time}"),
         None => "Done".to_string(),
+    }
+}
+
+pub fn when_and_how_many_files(run: &BotRun, files: u32, now: &ZonedDateTime) -> String {
+    let when = when_it_started(run, now);
+    match files {
+        0 => when,
+        1 => format!("{when} · 1 file"),
+        files => format!("{when} · {files} files"),
+    }
+}
+
+pub fn what_was_deleted(run: &BotRun) -> String {
+    let branch = run.work.as_ref().and_then(|work| work.branch.as_deref());
+    match branch {
+        Some(branch) => visible(&format!("The worktree of {branch} was deleted.")),
+        None => "Its worktree was deleted.".to_string(),
     }
 }
 

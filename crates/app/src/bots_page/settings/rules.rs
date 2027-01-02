@@ -1,6 +1,6 @@
 use gpui::{
-    App, Context, Div, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, div,
-    px,
+    App, Context, Div, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled,
+    Window, div, px,
 };
 use tako_protocol::bot::setup::{BotChange, BotRules};
 use tako_protocol::bot::{Bot, BotFields};
@@ -18,7 +18,7 @@ use crate::theme::{TakoTheme, hsla};
 const ANSWER_WIDTH: f32 = 40.;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Answer {
+pub(super) enum Answer {
     Allow,
     Ask,
     Deny,
@@ -27,7 +27,7 @@ enum Answer {
 impl Answer {
     const ALL: [Answer; 3] = [Answer::Allow, Answer::Ask, Answer::Deny];
 
-    const fn label(self) -> &'static str {
+    pub const fn label(self) -> &'static str {
         match self {
             Answer::Allow => "Allow",
             Answer::Ask => "Ask",
@@ -35,7 +35,7 @@ impl Answer {
         }
     }
 
-    fn of(self, rules: &mut BotRules) -> &mut Vec<String> {
+    pub fn of(self, rules: &mut BotRules) -> &mut Vec<String> {
         match self {
             Answer::Allow => &mut rules.allow,
             Answer::Ask => &mut rules.ask,
@@ -55,6 +55,7 @@ impl BotsPage {
         &self,
         bot: &Bot,
         fields: &BotFields,
+        window: &Window,
         cx: &Context<BotsPage>,
     ) -> Div {
         let each = Answer::ALL.into_iter().flat_map(|answer| {
@@ -70,10 +71,12 @@ impl BotsPage {
             .collect();
         let others = blue_text("your-other-rules", labels::YOUR_OTHER_RULES, cx)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenSettingsAt(Section::AgentsAndModels))));
-        let has_rules = !each.is_empty();
+        let writes_one = self.settings.new_rule.is_some();
+        let trouble = self.why_it_isnt_saved(&bot.id, Setting::Rules, cx);
+        let each = each.into_iter().chain([self.new_rule_row(bot, window, cx)]);
         section(labels::RULES, cx)
-            .children(has_rules.then(|| rows(each, cx)))
-            .children(self.why_it_isnt_saved(&bot.id, Setting::Rules, cx))
+            .child(rows(each, cx))
+            .children(trouble.filter(|_| !writes_one))
             .child(note(labels::RULES_ADD_UP, cx.palette().muted, cx))
             .child(div().flex().child(others))
     }

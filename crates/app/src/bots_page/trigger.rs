@@ -1,6 +1,5 @@
 mod draw;
 pub mod events;
-#[cfg(test)]
 mod show;
 
 use std::rc::Rc;
@@ -11,9 +10,11 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState};
 use jiff::ZonedDateTime;
+use tako_protocol::agent::PermissionMode;
 use tako_protocol::bot::setup::NewTrigger;
 
 use self::events::EVENTS;
+use super::settings::mode::acts_without_you;
 use crate::connection::Connection;
 use crate::set_times::{SetTimes, TimesChanged};
 use crate::settings_page::menu::{ChoiceMenu, MenuEvent, MenuKind};
@@ -80,6 +81,7 @@ pub struct TriggerForm {
     every_menu: Option<EveryMenu>,
     events: Vec<String>,
     shows_more_events: bool,
+    mode: PermissionMode,
     dialog: FocusHandle,
     _changes: [Subscription; 2],
 }
@@ -125,6 +127,7 @@ impl TriggerForm {
             every_menu: None,
             events: EVENTS[..2].iter().map(|one| one.name.to_string()).collect(),
             shows_more_events: false,
+            mode: PermissionMode::Ask,
             dialog,
             _changes: changes,
         }
@@ -157,6 +160,15 @@ impl TriggerForm {
                 events: Some(self.events.clone()).filter(|events| !events.is_empty())?,
             },
         })
+    }
+
+    pub fn with_mode(self, mode: PermissionMode) -> TriggerForm {
+        TriggerForm { mode, ..self }
+    }
+
+    pub fn is_ruled_out_by_its_mode(&self) -> bool {
+        let reads_strangers = matches!(self.starts_with, StartsWith::AChange | StartsWith::GitHub);
+        reads_strangers && acts_without_you(self.mode)
     }
 
     pub fn has_a_menu(&self, cx: &App) -> bool {

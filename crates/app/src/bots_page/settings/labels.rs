@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use tako_protocol::agent::PermissionMode;
-use tako_protocol::bot::{BotTrigger, Face, Reports};
+use tako_protocol::bot::{BotId, BotTrigger, Face, Reports};
 use tako_terminal::visible;
 
 use crate::bots_page::labels::{every, first_line, what_starts_it};
@@ -16,6 +16,16 @@ pub const RULES: &str = "Rules";
 pub const RULES_ADD_UP: &str = "They add to your own rules and the ones of the repo. Deny wins.";
 pub const YOUR_OTHER_RULES: &str = "Your other rules";
 pub const REMOVE_THE_RULE: &str = "Remove the rule";
+
+pub const PLUS_RULE: &str = "+ Rule";
+pub const A_RULE_STARTS_WITH: &str = "Start with run, edit, read, fetch, or mcp.";
+pub const CANT_READ_THE_RULE: &str = "tako can't read this. Write it like run(npm test *).";
+pub const ADD: &str = "Add";
+
+pub const EDIT: &str = "Edit";
+pub const CHANGE: &str = "Change";
+pub const SAVE: &str = "Save";
+pub const ITS_NEXT_RUN: &str = "Its next run uses the new goal.";
 
 pub const LOOP: &str = "Loop";
 pub const WHAT_A_LOOP_IS_FOR: &str = "For big parts of its work. It works alone otherwise.";
@@ -42,6 +52,10 @@ pub const YOU_HAVE_NO_SERVERS: &str = "You have no MCP servers yet.";
 pub const STRANGERS_TITLE: &str = "A bot with an MCP server can read text from strangers";
 pub const ADD_RULES_INSTEAD: &str =
     "So it can't use Auto review or Full access. Add rules instead.";
+
+pub fn what_starts(bot: &BotId) -> String {
+    format!("What starts {}", visible(&bot.name))
+}
 
 pub const fn what_a_mode_does(mode: PermissionMode, is_off: bool) -> &'static str {
     match mode {

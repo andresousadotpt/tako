@@ -1,10 +1,13 @@
-mod draw;
+pub(super) mod draw;
+mod goal;
 pub(super) mod labels;
-mod mode;
+pub(super) mod mode;
+mod new_rule;
 mod reach;
 mod rows;
 mod rules;
 mod servers;
+mod starts_with;
 
 use std::path::PathBuf;
 
@@ -16,6 +19,9 @@ use tako_protocol::loop_file::LoopList;
 use tako_protocol::mcp_server::McpServerList;
 use tako_terminal::visible;
 
+use self::goal::GoalEditor;
+use self::new_rule::NewRule;
+pub(super) use self::starts_with::NewStart;
 use super::tabs::BotTab;
 use super::{BotsPage, labels as page_labels};
 use crate::pick_a_loop::loops_for_a_bot;
@@ -25,6 +31,7 @@ const REPORTS: [Option<Reports>; 3] = [None, Some(Reports::Notification), Some(R
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Setting {
+    Goal,
     Mode,
     Rules,
     Loop,
@@ -51,6 +58,9 @@ pub(super) struct Settings {
     servers: Option<(BotId, McpServerList)>,
     trouble: Option<(BotId, Setting, String)>,
     menu: Option<SettingMenu>,
+    goal: Option<GoalEditor>,
+    new_rule: Option<NewRule>,
+    pub new_start: Option<NewStart>,
     is_saving: bool,
     reading: Option<Task<()>>,
 }
@@ -59,6 +69,17 @@ impl Settings {
     pub fn close(&mut self) {
         self.trouble = None;
         self.menu = None;
+        self.goal = None;
+        self.new_rule = None;
+        self.new_start = None;
+    }
+
+    fn saved(&mut self, setting: Setting) {
+        match setting {
+            Setting::Goal => self.goal = None,
+            Setting::Rules => self.new_rule = None,
+            _ => {}
+        }
     }
 
     fn trouble_with(&self, bot: &BotId, setting: Setting) -> Option<&str> {
@@ -107,7 +128,19 @@ impl BotsPage {
     }
 
     fn change(&mut self, setting: Setting, change: BotChange, cx: &mut Context<BotsPage>) {
-        let Some((id, hash)) = self.selected_and_its_hash() else {
+        if let Some((_, hash)) = self.selected_and_its_hash() {
+            self.change_what_it_read(setting, hash, change, cx);
+        }
+    }
+
+    fn change_what_it_read(
+        &mut self,
+        setting: Setting,
+        hash: String,
+        change: BotChange,
+        cx: &mut Context<BotsPage>,
+    ) {
+        let Some((id, _)) = self.selected_and_its_hash() else {
             return;
         };
         let params = BotSaveParams {
@@ -150,16 +183,31 @@ impl BotsPage {
             let listed = listing.await;
             page.update(cx, |page, cx| {
                 page.settings.is_saving = false;
-                if let Err(error) = saved {
-                    let why = page_labels::cant_do("save it", &error);
-                    page.settings.trouble = Some((bot, setting, why));
+                let is_saved = saved.is_ok();
+                match saved {
+                    Ok(_) => page.settings.saved(setting),
+                    Err(error) => {
+                        let why = page_labels::cant_do("save it", &error);
+                        page.settings.trouble = Some((bot, setting, why));
+                    }
                 }
                 page.listed(listed, cx);
+                if !is_saved {
+                    page.edit_the_newest_goal();
+                }
             })
             .ok();
         })
         .detach();
         cx.notify();
+    }
+
+    fn edit_the_newest_goal(&mut self) {
+        let newest = self.selected_bot().and_then(fields_of);
+        let newest = newest.map(|fields| fields.hash.clone());
+        if let (Some(editor), Some(hash)) = (&mut self.settings.goal, newest) {
+            editor.hash = hash;
+        }
     }
 
     fn say_why_not(

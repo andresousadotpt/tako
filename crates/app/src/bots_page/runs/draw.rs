@@ -235,7 +235,13 @@ impl BotsPage {
             .child(div().pb(px(4.)).child(text))
             .child(note(labels::what_it_left(run), palette.muted, cx))
             .children(blocked)
-            .child(buttons().pt(px(8.)).child(open).children(pull_request))
+            .child(
+                buttons()
+                    .pt(px(8.))
+                    .child(open)
+                    .children(pull_request)
+                    .children(self.show_the_changes_button(run, cx)),
+            )
     }
 
     pub(in crate::bots_page) fn old_run_bar(&self, cx: &Context<BotsPage>) -> Option<Div> {

@@ -48,10 +48,13 @@ The **Bots** page in the sidebar lists your bots, with what each one does or wai
 
 - **Your message** reaches a bot that works after its turn. It answers a bot that's stuck. When the bot is done, it goes on from its last run.
 - **The report** says what it did, with its pull request and what tako blocked. Check what you want to allow, and click **Allow and run again**. tako adds those rules to the bot's file.
+- **Show the changes,** under the report, opens the diff of that run. Open a file from it in the editor, and close the file to come back.
 - **Runs** lists what it did before, the newest first. Open one to read its report or its whole chat.
 - **Memory** shows what the bot knows. Keep or drop what it learned from outside, and change or undo the rest. See [Memory](memory.md#check-its-memory).
 
-The **Settings** tab changes the bot's permission mode, MCP servers, rules, and the rest. Each change goes into the bot's file right away, and your comments in it stay. A bot that reads text from strangers can't have Auto review or Full access.
+The **Settings** tab changes the bot's goal, what starts it, its permission mode, MCP servers, rules, and the rest. Each change goes into the bot's file right away, and your comments in it stay. A bot that reads text from strangers can't have Auto review or Full access.
+
+**+ Rule** adds a rule that allows or denies something, like `run(npm test *)` or `edit(src/**)`. A rule starts with `run`, `edit`, `read`, `fetch`, or `mcp`.
 
 Click a bot's face to pick another one, or to use your own image. **Delete** is in the **⋯** menu: it removes the bot with its runs, its worktrees, and its memory. Its branches and pull requests stay.
 

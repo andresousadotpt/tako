@@ -1,4 +1,5 @@
 mod chat;
+mod edit;
 mod memory;
 mod new;
 mod runs;
@@ -24,6 +25,7 @@ struct Look {
     memory: Value,
     sandbox: Value,
     servers: Value,
+    changed: Option<fn(&FakeTakod)>,
     does: &'static [&'static str],
 }
 
@@ -182,6 +184,9 @@ fn render_look(mode: ThemeMode, look: &Look) -> Picture {
         takod.set_reply(method::SESSION_GET, chat::session());
         takod.set_reply(method::ARM_HISTORY, json!({"updates": updates}));
     }
+    if let Some(changed) = look.changed {
+        changed(&takod);
+    }
     let connector = Arc::new(FakeConnector::new(takod, true));
     let window = open_workspace_of(look.size.0, look.size.1, connector, &mut cx);
     change_workspace(window, &mut cx, |workspace, _, cx| {
@@ -215,6 +220,7 @@ fn look(name: &'static str, list: Option<Value>) -> Look {
         memory: json!({"waiting": [], "facts": [], "changes": []}),
         sandbox: json!({"state": "ready"}),
         servers: json!({"servers": [], "found": [], "broken": []}),
+        changed: None,
         does: &[],
     }
 }

@@ -18,6 +18,7 @@ use tako_app::live_sessions::LiveSession;
 use tako_app::terminal::TerminalKey;
 use tako_platform::launch_agent;
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource};
+use tako_protocol::bot::BotRun;
 use tako_protocol::note::NoteId;
 use tako_protocol::notifier::{About, AppShowParams};
 use tako_protocol::storage::RepoId;
@@ -31,7 +32,7 @@ use crate::actions::{
 };
 use crate::arms_page::ArmsPage;
 use crate::arms_page::not_trusted::ReviewTheRepo;
-use crate::bots_page::{BotsPage, OpenSettingsAt};
+use crate::bots_page::{BotsPage, OpenABotsFile, OpenSettingsAt};
 use crate::brain_map::{BrainMap, BrainMapEvent};
 use crate::clear_card::BackToProgress;
 use crate::clear_card::place::{self, CodePlace};
@@ -130,6 +131,7 @@ pub struct Workspace {
     finding_code: Task<()>,
     saving_your_notes: Task<()>,
     left_for_a_delete: Option<SessionId>,
+    reads_a_file_of: Option<Box<BotRun>>,
     palette: Option<OpenPalette>,
     _subscriptions: Vec<Subscription>,
 }
@@ -254,6 +256,13 @@ impl Workspace {
                 window,
                 |workspace, _, at: &OpenSettingsAt, window, cx| {
                     workspace.open_settings(Some(at.0), window, cx)
+                },
+            ),
+            cx.subscribe_in(
+                &bots_page,
+                window,
+                |workspace, _, opened: &OpenABotsFile, window, cx| {
+                    workspace.read_a_bots_file(opened, window, cx)
                 },
             ),
             cx.observe(&bots_page, |_, _, cx| cx.notify()),
@@ -420,6 +429,7 @@ impl Workspace {
             finding_code: Task::ready(()),
             saving_your_notes: Task::ready(()),
             left_for_a_delete: None,
+            reads_a_file_of: None,
             palette: None,
             _subscriptions: subscriptions,
         }
@@ -521,6 +531,10 @@ impl Workspace {
             return;
         }
         self.left_for_a_delete = None;
+        self.reads_a_file_of = None;
+        if selection != Selection::Page(Page::Bots) {
+            self.bots_page.update(cx, |page, cx| page.close(cx));
+        }
         self.show_or_leave_the_new_session_page(&selection, cx);
         let shown = match &selection {
             Selection::Session(session) => Some(session.clone()),
@@ -550,10 +564,9 @@ impl Workspace {
             Selection::Page(Page::Repos) => page.open(cx),
             _ => page.close(),
         });
-        self.bots_page.update(cx, |page, cx| match &selection {
-            Selection::Page(Page::Bots) => page.open(cx),
-            _ => page.close(),
-        });
+        if let Selection::Page(Page::Bots) = &selection {
+            self.bots_page.update(cx, |page, cx| page.open(cx));
+        }
         self.schedules_page.update(cx, |page, cx| match &selection {
             Selection::Page(Page::Schedules) => page.open(cx),
             _ => page.close(cx),
@@ -1347,8 +1360,14 @@ impl Workspace {
     }
 
     fn left(&mut self, leaving: Leaving, window: &mut Window, cx: &mut Context<Workspace>) {
+        let bots_run = self.reads_a_file_of.take();
         match leaving {
-            Leaving::Editor => self.close_the_editor(window, cx),
+            Leaving::Editor => {
+                self.close_the_editor(window, cx);
+                if let Some(run) = bots_run {
+                    self.go_back_to_the_changes(*run, window, cx);
+                }
+            }
             Leaving::EditorForATerminal(here) => self.open_a_terminal_for(here, window, cx),
             Leaving::EditorForAnArm(terminal) => self.show_a_terminal(terminal, window, cx),
             Leaving::Window => window.remove_window(),
@@ -1359,6 +1378,30 @@ impl Workspace {
                 .update(cx, |delete, cx| delete.start(session, window, cx)),
             Leaving::ScratchFolder(session) => self.save_as_a_folder(session, Vec::new(), cx),
         }
+    }
+
+    fn read_a_bots_file(
+        &mut self,
+        opened: &OpenABotsFile,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.go_to(Selection::Session(opened.run.run.clone()), window, cx);
+        self.session_view.update(cx, |view, cx| {
+            view.show_only_this_file(opened.file.clone(), window, cx)
+        });
+        self.reads_a_file_of = Some(opened.run.clone());
+    }
+
+    fn go_back_to_the_changes(
+        &mut self,
+        run: BotRun,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.go_to(Selection::Page(Page::Bots), window, cx);
+        self.bots_page
+            .update(cx, |page, cx| page.show_the_changes(run, cx));
     }
 
     fn close_the_editor(&self, window: &mut Window, cx: &mut Context<Workspace>) {

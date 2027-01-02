@@ -133,13 +133,15 @@ impl BotsPage {
             other_button("open-the-pull-request", labels::open_pull_request(&url), cx)
                 .on_click(move |_, _, cx| cx.open_url(&url))
         });
+        let changes = self.show_the_changes_button(run, cx);
+        let has_buttons = pull_request.is_some() || changes.is_some();
         card(cx)
             .debug_selector(|| "bot-report".to_string())
             .child(title)
             .child(report)
             .children(problems(run, cx))
             .children(self.blocked_box(run, cx))
-            .children(pull_request.map(|button| buttons().child(button)))
+            .children(has_buttons.then(|| buttons().children(pull_request).children(changes)))
     }
 
     fn failed_box(&self, bot: &Bot, run: &BotRun, cx: &Context<BotsPage>) -> Div {

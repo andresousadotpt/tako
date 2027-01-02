@@ -737,6 +737,16 @@ impl SessionView {
             .update(cx, |editor, cx| editor.open(file, window, cx));
     }
 
+    pub fn show_only_this_file(
+        &mut self,
+        file: OpenInEditor,
+        window: &Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        self.open_file_once_loaded(file, window, cx);
+        self.editor.update(cx, |editor, cx| editor.expand(cx));
+    }
+
     pub fn open_file_once_loaded(
         &mut self,
         file: OpenInEditor,

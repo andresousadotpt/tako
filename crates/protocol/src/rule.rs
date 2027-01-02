@@ -45,6 +45,16 @@ impl RuleList {
     }
 }
 
+const RULE_TYPES: [&str; 5] = ["run", "edit", "read", "fetch", "mcp"];
+
+pub fn looks_like_a_rule(text: &str) -> bool {
+    let Some((name, rest)) = text.trim().split_once('(') else {
+        return false;
+    };
+    let body = rest.strip_suffix(')');
+    RULE_TYPES.contains(&name.trim()) && body.is_some_and(|body| !body.trim().is_empty())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermissionRule {
     pub scope: RuleScope,
@@ -158,5 +168,31 @@ impl Client {
         change: &PermissionRuleChangeParams,
     ) -> Result<Empty, CallError> {
         self.call_with(method::PERMISSION_RULE_REMOVE, change)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rule_has_a_type_and_something_in_its_brackets() {
+        for rule in [
+            "run(npm test *)",
+            " edit(src/**) ",
+            "mcp(linear/list_issues)",
+        ] {
+            assert!(looks_like_a_rule(rule), "{rule}");
+        }
+        for text in [
+            "",
+            "run npm test",
+            "run()",
+            "run( )",
+            "push(main)",
+            "run(npm test",
+        ] {
+            assert!(!looks_like_a_rule(text), "{text}");
+        }
     }
 }

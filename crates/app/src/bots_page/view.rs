@@ -52,6 +52,7 @@ impl Render for BotsPage {
         let dialog = self.form_dialog(window, cx);
         let dialog = dialog.or_else(|| self.steps_dialog(window, cx));
         let dialog = dialog.or_else(|| self.delete_question(window, cx));
+        let dialog = dialog.or_else(|| self.new_start_dialog(window, cx));
         let shows_the_list = !narrow || self.narrow == InANarrowWindow::TheList;
         let shows_the_bot = !narrow || self.narrow == InANarrowWindow::TheBot;
         let bot = self.selected_bot().filter(|_| shows_the_bot);
@@ -112,6 +113,10 @@ impl BotsPage {
             .min_h_0()
             .child(self.bot_header(bot, narrow, cx))
             .map(|column| match &bot.content {
+                BotContent::Fields(_) if self.changes.is_some() => {
+                    let changes = self.changes.iter();
+                    column.children(changes.map(|changes| self.what_it_changed(changes, cx)))
+                }
                 BotContent::Fields(fields) => match self.tab {
                     BotTab::Chat => column
                         .children(self.old_run_bar(cx))
@@ -119,7 +124,7 @@ impl BotsPage {
                         .children(composer.filter(|_| self.chat.older.is_none())),
                     BotTab::Runs => column.child(self.runs(bot, cx)),
                     BotTab::Memory => column.child(self.memory_of(bot, window, cx)),
-                    BotTab::Settings => column.child(self.settings_of(bot, fields, cx)),
+                    BotTab::Settings => column.child(self.settings_of(bot, fields, window, cx)),
                 },
                 BotContent::Error(error) => column.child(self.cant_read(error, cx)),
             })

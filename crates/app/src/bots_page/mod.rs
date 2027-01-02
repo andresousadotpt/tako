@@ -1,3 +1,4 @@
+mod changes;
 mod chat;
 mod connect;
 mod delete;
@@ -29,6 +30,8 @@ use tako_protocol::ask::ErrorSource;
 use tako_protocol::bot::{Bot, BotId, BotList, BotRunState, SandboxCheck};
 use tako_protocol::storage::RepoId;
 
+use self::changes::Changes;
+pub use self::changes::OpenABotsFile;
 use self::chat::Chat;
 use self::connect::Steps;
 use self::delete::Deleting;
@@ -72,6 +75,7 @@ pub struct BotsPage {
     menu: Option<BotMenu>,
     tab: BotTab,
     chat: Chat,
+    changes: Option<Changes>,
     runs: Runs,
     memory: Memory,
     reviews_memory: bool,
@@ -90,6 +94,7 @@ pub struct BotsPage {
 impl EventEmitter<AskAnAgent> for BotsPage {}
 impl EventEmitter<ReviewTheRepo> for BotsPage {}
 impl EventEmitter<OpenSettingsAt> for BotsPage {}
+impl EventEmitter<OpenABotsFile> for BotsPage {}
 
 impl BotsPage {
     pub fn new(
@@ -101,6 +106,7 @@ impl BotsPage {
             cx.observe(&connection, |page, _, cx| {
                 page.read_once_connected(cx);
                 page.follow_the_run(cx);
+                page.load_what_it_changed(cx);
                 cx.notify();
             }),
             cx.subscribe(&connection, |page, _, event, cx| {
@@ -123,6 +129,7 @@ impl BotsPage {
             menu: None,
             tab: BotTab::Chat,
             chat: Chat::new(window, cx),
+            changes: None,
             runs: Runs::default(),
             memory: Memory::default(),
             reviews_memory: false,
@@ -162,8 +169,9 @@ impl BotsPage {
         }
     }
 
-    pub fn close(&mut self) {
+    pub fn close(&mut self, cx: &mut Context<BotsPage>) {
         self.is_open = false;
+        self.close_the_changes(cx);
         self.narrow = InANarrowWindow::TheList;
         self.trouble = None;
         self.ask_error = None;
@@ -188,6 +196,12 @@ impl BotsPage {
         error: Option<(ErrorSource, String)>,
         cx: &mut Context<BotsPage>,
     ) {
+        if let Some(changes) = &self.changes {
+            changes
+                .story()
+                .clone()
+                .update(cx, |story, cx| story.set_ask_error(error.as_ref(), cx));
+        }
         self.ask_error = error;
         cx.notify();
     }
@@ -241,7 +255,7 @@ impl BotsPage {
             Ok(list) => {
                 self.list = Some(list);
                 self.cant_list = None;
-                self.keep_one_selected();
+                self.keep_one_selected(cx);
                 self.follow_the_run(cx);
                 self.read_the_runs(cx);
                 self.read_memory(cx);
@@ -255,7 +269,7 @@ impl BotsPage {
         cx.notify();
     }
 
-    fn keep_one_selected(&mut self) {
+    fn keep_one_selected(&mut self, cx: &mut Context<BotsPage>) {
         let Some(list) = &self.list else {
             return;
         };
@@ -269,6 +283,7 @@ impl BotsPage {
         self.tab = BotTab::Chat;
         self.chat.older = None;
         self.narrow = InANarrowWindow::TheList;
+        self.close_the_changes(cx);
     }
 
     fn select(&mut self, bot: BotId, cx: &mut Context<BotsPage>) {
@@ -281,6 +296,7 @@ impl BotsPage {
         self.faces = None;
         self.settings.close();
         self.memory.close();
+        self.close_the_changes(cx);
         self.follow_the_run(cx);
         cx.notify();
     }
@@ -400,6 +416,17 @@ impl BotsPage {
                     self.fill_the_form_for_a_preview(what, window, cx);
                 }
                 "show the settings" => self.show_tab(BotTab::Settings, cx),
+                "edit the goal" => self.edit_the_goal(window, cx),
+                "change what starts it" => self.change_what_starts_it(window, cx),
+                "start it from GitHub" => self.start_it_from_github(window, cx),
+                "show the changes" => {
+                    let run = self.shown_run().expect("it has no run").clone();
+                    self.show_the_changes(run, cx);
+                }
+                _ if does.starts_with("write the rule ") => {
+                    let rule = does.trim_start_matches("write the rule ");
+                    self.write_this_rule(rule, window, cx);
+                }
                 "open the faces" => self.open_the_faces(window, cx),
                 "ask to delete it" => {
                     let bot = self.selected.clone().expect("no bot is open");

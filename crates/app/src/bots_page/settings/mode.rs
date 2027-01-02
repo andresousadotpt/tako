@@ -12,7 +12,7 @@ use crate::parts::radio_list::{OnPick, RadioRow, RowStyle, radio_list};
 use crate::pull_requests::draw::note;
 use crate::theme::TakoTheme;
 
-pub(super) const fn acts_without_you(mode: PermissionMode) -> bool {
+pub(in crate::bots_page) const fn acts_without_you(mode: PermissionMode) -> bool {
     matches!(
         mode,
         PermissionMode::AutoReview | PermissionMode::FullAccess

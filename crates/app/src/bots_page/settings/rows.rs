@@ -24,24 +24,22 @@ impl BotsPage {
         &self,
         bot: &Bot,
         fields: &BotFields,
+        window: &Window,
         cx: &Context<BotsPage>,
     ) -> Div {
         let palette = cx.palette();
         let muted = |text: String| note(text, palette.muted, cx);
-        let goal = row(
-            page_labels::GOAL,
-            muted(page_labels::first_line(&fields.goal)).truncate(),
-            None,
-            cx,
-        );
+        let goal = self.goal_setting(bot, fields, window, cx);
         let works_in = self.works_in(bot, fields, cx);
         let starts = labels::what_starts_it_and_when(&fields.trigger, works_in.as_deref());
-        let trigger = row(page_labels::WHAT_STARTS_IT, muted(starts), None, cx);
+        let change = other_button("change-what-starts-it", labels::CHANGE, cx)
+            .on_click(cx.listener(|page, _, window, cx| page.change_what_starts_it(window, cx)));
+        let trigger = |control| row(page_labels::WHAT_STARTS_IT, muted(starts), control, cx);
         let trigger = match (&fields.trigger, &bot.webhook) {
             (BotTrigger::Webhook { .. }, Some(webhook)) => {
-                trigger.child(self.github_line(bot, webhook, cx))
+                trigger(None).child(self.github_line(bot, webhook, change, cx))
             }
-            _ => trigger,
+            _ => trigger(Some(div().child(change))),
         };
         let loops = self.loop_choices(bot, fields, cx);
         let loop_name = loops.into_iter().find(|one| one.name == fields.loop_name);
@@ -107,7 +105,13 @@ impl BotsPage {
         )
     }
 
-    fn github_line(&self, bot: &Bot, webhook: &BotWebhook, cx: &Context<BotsPage>) -> Div {
+    fn github_line(
+        &self,
+        bot: &Bot,
+        webhook: &BotWebhook,
+        change: Stateful<Div>,
+        cx: &Context<BotsPage>,
+    ) -> Div {
         let palette = cx.palette();
         let reached = match &webhook.reached {
             Some(at) => div()
@@ -140,7 +144,8 @@ impl BotsPage {
                     .flex()
                     .gap(px(8.))
                     .child(show("another-secret", page_labels::NEW_SECRET, Secret::New))
-                    .child(show("show-the-steps", labels::SHOW_THE_STEPS, Secret::Kept)),
+                    .child(show("show-the-steps", labels::SHOW_THE_STEPS, Secret::Kept))
+                    .child(change),
             )
     }
 
@@ -171,7 +176,12 @@ impl BotsPage {
     }
 }
 
-fn row(title: &'static str, says: impl IntoElement, control: Option<Div>, cx: &App) -> Div {
+pub(super) fn row(
+    title: &'static str,
+    says: impl IntoElement,
+    control: Option<Div>,
+    cx: &App,
+) -> Div {
     let texts = div()
         .flex()
         .flex_col()

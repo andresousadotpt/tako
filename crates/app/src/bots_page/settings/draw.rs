@@ -1,6 +1,6 @@
 use gpui::{
-    App, Context, Div, InteractiveElement, ParentElement, Stateful, StatefulInteractiveElement,
-    Styled, div, px,
+    App, Context, Div, InteractiveElement, ParentElement, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use tako_protocol::bot::{Bot, BotFields, BotId};
 use tako_terminal::visible;
@@ -19,6 +19,7 @@ impl BotsPage {
         &self,
         bot: &Bot,
         fields: &BotFields,
+        window: &Window,
         cx: &Context<BotsPage>,
     ) -> Stateful<Div> {
         let column = div()
@@ -29,8 +30,8 @@ impl BotsPage {
             .max_w(px(WIDTH))
             .mx_auto()
             .child(self.mode_setting(bot, fields, cx))
-            .child(self.rules_setting(bot, fields, cx))
-            .child(self.other_settings(bot, fields, cx))
+            .child(self.rules_setting(bot, fields, window, cx))
+            .child(self.other_settings(bot, fields, window, cx))
             .child(self.what_it_reaches(bot, fields, cx));
         div()
             .id("bot-settings")
@@ -80,4 +81,24 @@ pub(super) fn rows(each: impl IntoIterator<Item = Div>, cx: &App) -> Div {
         .border_color(border)
         .bg(hsla(palette.background))
         .children(each)
+}
+
+pub(in crate::bots_page) fn yellow_box(
+    title: impl Into<SharedString>,
+    text: &'static str,
+    cx: &App,
+) -> Div {
+    let palette = cx.palette();
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .px(px(13.))
+        .py(px(9.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(hsla(palette.soon_border.mix(palette.soon_box, 0.5)))
+        .bg(hsla(palette.soon_box))
+        .child(note(title, palette.soon, cx).text_role(TextRole::Button, cx))
+        .child(note(text, palette.muted, cx))
 }

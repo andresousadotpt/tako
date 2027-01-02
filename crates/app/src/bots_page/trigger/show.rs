@@ -43,6 +43,7 @@ impl TriggerForm {
     }
 }
 
+#[cfg(test)]
 mod tests {
     use super::super::EVERY;
     use super::*;

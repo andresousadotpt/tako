@@ -1,12 +1,13 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Anchor, Context, Div, InteractiveElement, IntoElement, ParentElement, Render, Stateful,
+    Anchor, App, Context, Div, InteractiveElement, IntoElement, ParentElement, Render, Stateful,
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 use tako_terminal::visible;
 
 use super::events::{EVENTS, SHOWN_FIRST};
 use super::{StartsWith, TriggerForm, Watches, said};
+use crate::bots_page::settings::draw::yellow_box;
 use crate::parts::button::{NamedButton, is_a_stop_for_tab};
 use crate::parts::check_box::{CheckBoxState, check_box};
 use crate::parts::dropdown::dropdown;
@@ -23,6 +24,9 @@ const A_COMMAND: &str =
     "tako runs it in the sandbox. When it prints something new, the bot starts.";
 const NEEDS_A_TUNNEL: &str =
     "GitHub needs a way to reach your Mac, like Tailscale Funnel. tako shows how, next.";
+const STRANGERS_ON_GITHUB: &str = "Strangers can write on GitHub. Pick Ask or Accept edits first.";
+const A_COMMAND_CAN_SAY_ANYTHING: &str =
+    "A command can print text from strangers. Pick Ask or Accept edits first.";
 const EVERY: &str = "every";
 const MORE: &str = "More…";
 
@@ -43,27 +47,39 @@ impl Render for TriggerForm {
             .flex_col()
             .gap(px(8.))
             .child(div().flex().child(segments(each, cx)));
-        match self.starts_with {
-            StartsWith::YourChat => column.child(note(YOUR_CHAT, muted, cx)),
-            StartsWith::SetTimes => column.child(self.times.clone()),
-            StartsWith::AChange => column.child(self.what_it_watches(window, cx)).child(note(
-                match self.watches {
+        let (column, says) = match self.starts_with {
+            StartsWith::YourChat => (column, Some(note(YOUR_CHAT, muted, cx))),
+            StartsWith::SetTimes => (column.child(self.times.clone()), None),
+            StartsWith::AChange => {
+                let says = match self.watches {
                     Watches::YourPullRequests => YOUR_PRS,
                     Watches::ACommand => A_COMMAND,
-                },
-                muted,
-                cx,
-            )),
-            StartsWith::GitHub => column.child(self.event_boxes(cx)).child(note(
-                NEEDS_A_TUNNEL,
-                cx.palette().soon,
-                cx,
-            )),
+                };
+                let column = column.child(self.what_it_watches(window, cx));
+                (column, Some(note(says, muted, cx)))
+            }
+            StartsWith::GitHub => {
+                let says = note(NEEDS_A_TUNNEL, cx.palette().soon, cx);
+                (column.child(self.event_boxes(cx)), Some(says))
+            }
+        };
+        if self.is_ruled_out_by_its_mode() {
+            return column.child(self.pick_a_mode_first(cx));
         }
+        column.children(says)
     }
 }
 
 impl TriggerForm {
+    fn pick_a_mode_first(&self, cx: &App) -> Div {
+        let why = match (self.starts_with, self.watches) {
+            (StartsWith::AChange, Watches::ACommand) => A_COMMAND_CAN_SAY_ANYTHING,
+            _ => STRANGERS_ON_GITHUB,
+        };
+        let title = format!("This bot is in {}", self.mode.name());
+        yellow_box(title, why, cx).debug_selector(|| "pick-a-mode-first".to_string())
+    }
+
     fn what_it_watches(&self, window: &Window, cx: &Context<Self>) -> Div {
         let each = [
             (Watches::YourPullRequests, "watches-your-prs", "Your PRs"),

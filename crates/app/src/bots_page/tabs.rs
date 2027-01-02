@@ -48,6 +48,7 @@ impl BotsPage {
         self.menu = None;
         self.memory.close();
         self.settings.close();
+        self.close_the_changes(cx);
         match tab {
             BotTab::Chat => {}
             BotTab::Runs => self.read_the_runs(cx),

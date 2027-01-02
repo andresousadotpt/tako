@@ -752,6 +752,11 @@ impl EditorView {
         }
     }
 
+    pub fn expand(&mut self, cx: &mut Context<EditorView>) {
+        self.is_expanded = true;
+        cx.notify();
+    }
+
     pub fn toggle_expand(&mut self, cx: &mut Context<EditorView>) {
         self.is_expanded = !self.is_expanded;
         cx.notify();

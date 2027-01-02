@@ -9,16 +9,15 @@ use tako_protocol::bot::setup::{BotChange, BotKnowledge};
 use tako_protocol::bot::{Bot, BotFields};
 use tako_terminal::visible;
 
-use super::draw::{SIDE, name, rows};
+use super::draw::{SIDE, name, rows, yellow_box};
 use super::mode::acts_without_you;
 use super::servers::{ServerChoice, ServerState, choices};
 use super::{Setting, fields_of, its_repo, labels};
-use crate::bots_page::{BotsPage, OpenSettingsAt};
+use crate::bots_page::BotsPage;
 use crate::labels::home_path;
 use crate::parts::button::{NamedButton, is_a_stop_for_tab, text_button};
 use crate::parts::check_box::{CheckBoxState, check_box};
 use crate::pull_requests::draw::{blue_text, note};
-use crate::settings_page::sections::Section;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -203,14 +202,10 @@ impl BotsPage {
             .into_iter()
             .map(|server| self.server_row(server, fields, cx));
         let none = has_none.then(|| {
-            let add = blue_text("add-a-server", labels::MCP_SERVERS, cx)
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenSettingsAt(Section::McpServers))));
             div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(note(labels::YOU_HAVE_NO_SERVERS, cx.palette().muted, cx))
-                .child(add)
+                .text_role(TextRole::Body, cx)
+                .text_color(hsla(cx.palette().text))
+                .child(labels::YOU_HAVE_NO_SERVERS)
         });
         shown
             .child(div().flex().flex_col().gap(px(8.)).children(each))
@@ -306,20 +301,8 @@ fn box_and_label(id: String, label: String, is_on: bool, cx: &App) -> Stateful<D
 }
 
 fn strangers(cx: &App) -> Div {
-    let palette = cx.palette();
-    div()
+    yellow_box(labels::STRANGERS_TITLE, labels::ADD_RULES_INSTEAD, cx)
         .debug_selector(|| "reads-strangers".to_string())
-        .flex()
-        .flex_col()
-        .gap(px(3.))
-        .px(px(13.))
-        .py(px(9.))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(hsla(palette.soon_border.mix(palette.soon_box, 0.5)))
-        .bg(hsla(palette.soon_box))
-        .child(note(labels::STRANGERS_TITLE, palette.soon, cx).text_role(TextRole::Button, cx))
-        .child(note(labels::ADD_RULES_INSTEAD, palette.muted, cx))
 }
 
 #[cfg(test)]
