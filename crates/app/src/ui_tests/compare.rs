@@ -57,7 +57,11 @@ fn read_view<T>(
         .unwrap()
 }
 
-fn height_of(harness: &Harness, selector: &'static str, cx: &mut TestAppContext) -> Pixels {
+pub(super) fn height_of(
+    harness: &Harness,
+    selector: &'static str,
+    cx: &mut TestAppContext,
+) -> Pixels {
     let mut window = VisualTestContext::from_window(harness.window(cx).into(), cx);
     window.debug_bounds(selector).unwrap().size.height
 }

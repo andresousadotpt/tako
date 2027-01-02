@@ -62,8 +62,8 @@ The sidebar says "1 stuck" in amber while a bot waits for you. Nothing else is c
 
 - **The goal card** comes first, with what starts the bot, its mode, and its sandbox. It has **Start now**, **Stop**, **Turn on**, or **Start again**.
 - **Then the newest run.** Each run starts with one line: when, and what started it. Below it are the bot's messages and tool calls, with the same rows as a session's chat.
-- **The run ends with a card:** its report, its question, or why it stopped.
-- **Your message** goes to the newest run. While the bot works, it reads it after its turn. When it's stuck, your message is the answer. When the run is over, the bot goes on in the same thread. With no run yet, your message starts one.
+- **The run ends with a card:** its report, its question, or why it stopped. A bot that reached a limit has **Go on**. A bot that changed your agent's settings shows what it changed, with **Open file** and **Start again**.
+- **Your message** goes to the newest run. While the bot works, it reads it after its turn. When it's stuck, your message is the answer. When the run is over, the bot goes on in the same thread. With no run yet, your message starts one. A bot that's off takes one only when it works or is stuck. Each bot keeps what you typed for it until you send it.
 - **No agent picker.** A bot uses your default agent ([ADR 0016](../adrs/0016-model-settings.md)).
 - **An older run** opens in the same tab, with **Back to now** above it. You can't write to it.
 
@@ -71,7 +71,7 @@ The sidebar says "1 stuck" in amber while a bot waits for you. Nothing else is c
 
 ### Runs and memory
 
-- **Runs** has the last 7, and **Show all** lists the rest. An open one shows its report, its commit, and its PR.
+- **Runs** has the last 7, and **Show all** lists the rest. The newest one is open. It shows its report, how many commits and files it left, and its PR. Another one opens with a click. **Open the chat** shows it in the Chat tab.
 - **Memory** has what waits for you first, then what the bot knows, then the history. An orange dot on the tab says that something waits.
 - **Edit** on a waiting fact keeps it with your words. You can also change or forget a fact that the bot knows. It's then from you, so it waits for nobody.
 - **Memory to review** is screen 15: what waits, for all bots. The line "3 facts wait for you" above the list opens it.
@@ -103,29 +103,31 @@ Each row changes one field of the bot's file. `takod` makes the change, not the 
 
 ### Messages
 
-| Message                                  | What it does                                                                            |
-| ---------------------------------------- | --------------------------------------------------------------------------------------- |
-| `bot.list`                               | New: the newest run, every field, the file's hash, and why it reads text from strangers |
-| `bot.send`                               | Your message. It starts, answers, or goes on, as [above](#the-chat)                     |
-| `bot.allow_and_run`                      | The run, and which of its blocked things to allow                                       |
-| `bot.add`                                | Write a new file. Refused when the name is taken                                        |
-| `bot.save`                               | One field and its new value                                                             |
-| `bot.set_face`                           | A PNG for the face                                                                      |
-| `bot.delete`                             | Remove a bot                                                                            |
-| `bot_memory.change`, `bot_memory.forget` | You change or forget a fact that the bot knows                                          |
+| Message                                  | What it does                                                                                                                                     |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bot.list`                               | New: the newest run, every field, the file's hash, why it reads text from strangers, and the first MCP server its file names that you don't have |
+| `bot.send`                               | Your message. It starts, answers, or goes on, as [above](#the-chat)                                                                              |
+| `bot.allow_and_run`                      | The run, and which of its blocked things to allow                                                                                                |
+| `bot.add`                                | Write a new file. Refused when the name is taken                                                                                                 |
+| `bot.save`                               | One field and its new value                                                                                                                      |
+| `bot.set_face`                           | A PNG for the face                                                                                                                               |
+| `bot.delete`                             | Remove a bot                                                                                                                                     |
+| `bot_memory.change`, `bot_memory.forget` | You change or forget a fact that the bot knows                                                                                                   |
 
 Only the app can send the last seven. So no arm or bot can give a bot more rights.
 
 ### Parts in the app
 
-| Part                     | Its job                                                                              |
-| ------------------------ | ------------------------------------------------------------------------------------ |
-| `bots_page/`             | The list, the header, and the tabs. One file per tab                                 |
-| `bots_page/card/`        | The cards of a run: stuck, report, blocked, changed settings                         |
-| `bots_page/new/`         | The form and the webhook's steps                                                     |
-| `bots_page/memory/`      | Waiting facts, what it knows, and the history. Screen 15 uses the same cards         |
-| `transcript_view.rs`     | Changes: its rows no longer need the session view, so a bot's chat can draw them too |
-| `schedules_page/form.rs` | Its **Every hour**, **Every day**, **Every week**, and **Cron** become a shared part |
+| Part                     | Its job                                                                                        |
+| ------------------------ | ---------------------------------------------------------------------------------------------- |
+| `bots_page/`             | The list, the header, and the tabs. One file per tab. `line` picks what a bot says in the list |
+| `bots_page/runs/`        | The runs, and the bar above an older one                                                       |
+| `bots_page/chat/`        | The rows, the cards at the end of a run, what tako blocked, and the message box                |
+| `bots_page/new/`         | The form and the webhook's steps                                                               |
+| `bots_page/memory/`      | Waiting facts, what it knows, and the history. Screen 15 uses the same cards                   |
+| `entry_rows.rs`          | The rows of what an agent did, for a session's chat and a bot's chat                           |
+| `parts/segments.rs`      | The tabs of a bot, and when a new schedule starts                                              |
+| `schedules_page/form.rs` | Its **Every hour**, **Every day**, **Every week**, and **Cron** become a shared part           |
 
 ### Errors
 
@@ -151,20 +153,20 @@ Only the app can send the last seven. So no arm or bot can give a bot more right
 ## Checks
 
 - **Speed:** `bot.list` has only the newest run of each bot. A chat loads when you open it, and its rows are drawn only while you see them.
-- **Security and privacy:** `takod` checks each mode, rule, and server again, whatever the app grays out. The webhook's secret goes to the Keychain and is never in a file or a log. Text from strangers is drawn as plain text, and its links ask first.
+- **Security and privacy:** `takod` checks each mode, rule, and server again, whatever the app grays out. The webhook's secret goes to the Keychain and is never in a file or a log. Text from strangers, like a PR's title, is drawn as plain text with no links. A link in a bot's message shows its whole address before you click, as in a session's chat.
 - **Tests:**
     - **Unit:** which line a bot shows, and each field that `bot.save` changes, with a comment next to it. A mode that a bot can't have. A rule that isn't in the run's list. The name from a goal.
     - **End to end:** a new bot runs to its report. Your message while it works, when it's stuck, and when it's done. Allow and run again. Delete.
     - **UI:** each state of screens 7, 15, 26, 274, 275, and 276.
-    - **Not covered:** `bot.set_on` and the other messages that only the signed app can send have no end-to-end test. Their code has unit tests.
+    - **Only the app:** the end-to-end tests let the test's own program be the app, so they also send the messages that only the signed app can send.
 
 ## Plan
 
 1. **Messages for the chat.** `bot.list` with the newest run, `bot.send`, and `bot.allow_and_run`. Done, since [TDD 0030](0030-bots.md#your-messages) has them too.
-2. **Messages to set up.** `bot.list` with every field, the file's hash, and why a bot reads text from strangers. `bot.add`, `bot.save`, `bot.set_face`, `bot.delete`, and the two for memory.
-3. **The list and the goal card,** with **Start now**, **Stop**, **Turn on** (#128), and what goes wrong.
-4. **The chat.** The rows, the cards at the end of a run, and your messages.
-5. **Runs.**
+2. **Messages to set up.** `bot.list` with every field, the file's hash, and why a bot reads text from strangers. `bot.add`, `bot.save`, `bot.set_face`, `bot.delete`, and the two for memory. Done.
+3. **The list and the goal card,** with **Start now**, **Stop**, **Turn on** (#128), and what goes wrong. Done.
+4. **The chat.** The rows, the cards at the end of a run, and your messages. Done, except for **Show the changes** (see [Open](#open)).
+5. **Runs.** Done, except for **Show the changes**.
 6. **Memory,** and **Memory to review** (#65).
 7. **New bot,** the webhook's steps, and the page with no bots.
 8. **Settings,** faces, and delete.
@@ -172,7 +174,7 @@ Only the app can send the last seven. So no arm or bot can give a bot more right
 
 ## Open
 
-Nothing.
+- **Where does "Show the changes" open?** Screens 274 and 275 have the button in a report, but no screen shows what it opens.
 
 What @andresousadotpt decided on 2027-01-02:
 

@@ -1,34 +1,32 @@
 use std::env;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-use agent_client_protocol_schema::v1::ToolCallLocation;
 use gpui::{
     AnyElement, App, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Pixels,
-    StatefulInteractiveElement, Styled, WeakEntity, div, px,
+    Styled, WeakEntity, div, px,
 };
 use gpui_base::SelectableText;
 use gpui_component::{ActiveTheme, Icon};
 use gpui_kit_assets::IconName;
 use tako_app::live_sessions::{Ending, LiveSession};
-use tako_app::transcript::{Entry, ToolContent, ToolEntry};
+use tako_app::transcript::Entry;
 use tako_protocol::arm::{ArmId, FolderAddedUpdate, NewWorktreeUpdate, SavedAsAFolderUpdate};
 use tako_protocol::types::SessionId;
 
 use crate::arm_ending::{self, Details};
 use crate::connection::Connection;
 use crate::editor::folders::SessionFolders;
+use crate::entry_rows::{EntryRow, Toggle, what_an_agent_did};
 use crate::labels::save_as_folder::{THE_SCRATCH_FOLDER_IS_GONE, saved_in};
 use crate::labels::{self, push, scratch};
 use crate::learning_session::trace;
-use crate::markdown::markdown;
-use crate::parts::button::NamedButton;
 use crate::parts::covered::covered_text;
 use crate::parts::repo_badge::name_of_repo;
 use crate::path_link::PathLinks;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
-use crate::tool_title::without_shown_paths;
 
 pub const ROW_GAP: Pixels = px(18.);
 const GAP_BETWEEN_TOOL_CALLS: Pixels = px(10.);
@@ -101,10 +99,23 @@ impl Rows {
         }
         let element = match row {
             Row::Entry(Entry::You(text)) => you(("you", index), text, cx),
-            Row::Entry(Entry::Text(text)) => arm_text(index, text, cx),
-            Row::Entry(Entry::Thought(text)) => self.thought(index, text, open, cx),
-            Row::Entry(Entry::Tool(tool)) => self.tool(index, &tool, &arm, open, cx),
-            Row::Entry(Entry::Notice(text)) => notice(text, cx),
+            Row::Entry(
+                entry @ (Entry::Text(_) | Entry::Thought(_) | Entry::Tool(_) | Entry::Notice(_)),
+            ) => {
+                let row = EntryRow {
+                    index,
+                    is_open: open,
+                    toggle: self.toggle(),
+                    worktree: &arm.worktree,
+                    links: PathLinks {
+                        view: &self.view,
+                        folders: &arm.folders,
+                        worktree: &arm.worktree,
+                        entry: index,
+                    },
+                };
+                what_an_agent_did(&entry, &row, cx).unwrap_or_else(|| div().into_any_element())
+            }
             Row::Entry(Entry::TurnEnded(reason)) => muted(labels::turn_ended(&reason), cx),
             Row::WaitsForTheLimit => self.waits_for_the_limit(cx),
             Row::Ending(ending) => {
@@ -133,6 +144,14 @@ impl Rows {
                     .child(element),
             )
             .into_any_element()
+    }
+
+    fn toggle(&self) -> Toggle {
+        let view = self.view.clone();
+        Rc::new(move |index, cx| {
+            view.update(cx, |view, cx| view.toggle_entry(index, cx))
+                .ok();
+        })
     }
 
     fn what_it_hides(&self, index: usize, cx: &App) -> Hides {
@@ -253,137 +272,10 @@ impl Rows {
             .child(muted(labels::WAITS_FOR_THE_LIMIT.to_string(), cx))
             .into_any_element()
     }
-
-    fn thought(&self, index: usize, text: String, open: bool, cx: &App) -> AnyElement {
-        let body = open.then(|| {
-            div()
-                .pl_4()
-                .text_role(TextRole::Detail, cx)
-                .text_color(hsla(cx.palette().muted))
-                .child(text)
-        });
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(self.folding_line(index, open, labels::THOUGHT.to_string(), None, cx))
-            .children(body)
-            .into_any_element()
-    }
-
-    fn tool(
-        &self,
-        index: usize,
-        tool: &ToolEntry,
-        arm: &ArmOf,
-        open: bool,
-        cx: &App,
-    ) -> AnyElement {
-        let status = labels::tool_status(tool.status);
-        let title = without_shown_paths(tool, &arm.worktree);
-        let line = format!("{status} {title}");
-        let links = PathLinks {
-            view: &self.view,
-            folders: &arm.folders,
-            worktree: &arm.worktree,
-            entry: index,
-        };
-        let details = (!tool.locations.is_empty()).then(|| locations(&links, &tool.locations, cx));
-        let content = open.then(|| {
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .pl_4()
-                .text_role(TextRole::Mono, cx)
-                .text_color(hsla(cx.palette().muted))
-                .children(tool.content.iter().enumerate().map(|(place, content)| {
-                    let place = tool.locations.len() + place;
-                    tool_content(&links, place, content, cx)
-                }))
-        });
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(self.folding_line(index, open, line, details, cx))
-            .children(content)
-            .into_any_element()
-    }
-
-    fn folding_line(
-        &self,
-        index: usize,
-        open: bool,
-        text: String,
-        details: Option<AnyElement>,
-        cx: &App,
-    ) -> impl IntoElement {
-        let view = self.view.clone();
-        let arrow = if open { "▾" } else { "▸" };
-        div()
-            .id(ElementId::NamedInteger("fold".into(), index as u64))
-            .button_named(text.clone())
-            .debug_selector(move || format!("fold-{index}"))
-            .flex()
-            .gap_2()
-            .text_role(TextRole::Detail, cx)
-            .text_color(hsla(cx.palette().muted))
-            .cursor_pointer()
-            .on_click(move |_, _, cx| {
-                view.update(cx, |view, cx| view.toggle_entry(index, cx))
-                    .ok();
-            })
-            .child(arrow)
-            .child(text)
-            .children(details)
-    }
 }
 
 pub fn waits_id(arm: &ArmId) -> String {
     format!("waits-{arm}")
-}
-
-fn locations(links: &PathLinks, locations: &[ToolCallLocation], cx: &App) -> AnyElement {
-    let last = locations.len().saturating_sub(1);
-    let shown = locations.iter().enumerate().map(|(place, location)| {
-        let text = labels::tool_location(location, links.worktree);
-        div()
-            .flex()
-            .max_w_full()
-            .min_w_0()
-            .child(links.link(place, &location.path, location.line, text, cx))
-            .children((place < last).then_some(","))
-    });
-    div()
-        .flex()
-        .flex_wrap()
-        .min_w_0()
-        .gap_x_1()
-        .children(shown)
-        .into_any_element()
-}
-
-fn tool_content(links: &PathLinks, place: usize, content: &ToolContent, cx: &App) -> AnyElement {
-    match content {
-        ToolContent::Text(text) => div().child(text.clone()).into_any_element(),
-        ToolContent::Terminal(terminal) => {
-            div().child(labels::terminal(terminal)).into_any_element()
-        }
-        ToolContent::Diff {
-            path,
-            added,
-            removed,
-        } => {
-            let shown = labels::relative(path, links.worktree);
-            div()
-                .flex()
-                .gap_2()
-                .child(links.link(place, path, None, shown, cx))
-                .child(labels::changed_lines(*added, *removed))
-                .into_any_element()
-        }
-    }
 }
 
 pub fn you(id: impl Into<ElementId>, text: String, cx: &App) -> AnyElement {
@@ -406,27 +298,6 @@ pub fn you(id: impl Into<ElementId>, text: String, cx: &App) -> AnyElement {
                         .child(SelectableText::new(id, text)),
                 ),
         )
-        .into_any_element()
-}
-
-fn arm_text(index: usize, text: String, cx: &App) -> AnyElement {
-    let id = ElementId::NamedInteger("text".into(), index as u64);
-    markdown(id, text)
-        .selectable(true)
-        .text_role(TextRole::Message, cx)
-        .text_color(hsla(cx.palette().text))
-        .into_any_element()
-}
-
-fn notice(text: String, cx: &App) -> AnyElement {
-    div()
-        .px_3()
-        .py_2()
-        .rounded(px(6.))
-        .border_1()
-        .border_color(cx.theme().border)
-        .text_role(TextRole::Body, cx)
-        .child(text)
         .into_any_element()
 }
 

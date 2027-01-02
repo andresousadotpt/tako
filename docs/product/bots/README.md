@@ -33,7 +33,13 @@ A schedule runs no agent. For agent work at set times, give a bot a cron trigger
 
 ## Run a bot
 
-The Bots page isn't there yet. Until then, start a bot from a terminal:
+The **Bots** page in the sidebar lists your bots, with what each one does or waits for. Pick one to see its goal and what starts it. There you start, stop, or turn on a bot, and chat with it:
+
+- **Your message** reaches a bot that works after its turn. It answers a bot that's stuck. When the bot is done, it goes on from its last run.
+- **The report** says what it did, with its pull request and what tako blocked. Check what you want to allow, and click **Allow and run again**. tako adds those rules to the bot's file.
+- **Runs** lists what it did before, the newest first. Open one to read its report or its whole chat.
+
+A terminal works too:
 
 ```sh
 tako bot list
@@ -48,7 +54,7 @@ A bot that is stuck stops and shows its question. Answer it now or days later, a
 
 A bot can open a pull request when its goal asks for one. It's always a draft, from a branch with the bot's name, and its link is in the report. tako opens none when the changes may have a secret. A bot can also read a pull request with its checks and comments.
 
-A bot that comes with a repo starts off, also after you trust the repo. You turn it on from the Bots page, so for now only your global bots run.
+A bot that comes with a repo starts off, also after you trust the repo. You turn it on from the Bots page.
 
 A bot whose file names a loop decides when a task needs it. The loop's arms work in the bot's folder, and the bot checks what they did. A plan goes ahead without your OK. So name a loop that has no check only you can pass, like Feature or Urgent. tako refuses the others.
 

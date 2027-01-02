@@ -422,6 +422,7 @@ fn on_connection_event(event: ConnectionEvent, cx: &mut App) {
         | ConnectionEvent::LineDetailsChanged(..)
         | ConnectionEvent::IndexProgress(_)
         | ConnectionEvent::TextFound(_)
+        | ConnectionEvent::BotsChanged
         | ConnectionEvent::SchedulesChanged
         | ConnectionEvent::ScheduleOutput(_) => {}
     }

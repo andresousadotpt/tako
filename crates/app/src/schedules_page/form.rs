@@ -1,7 +1,6 @@
-use gpui::prelude::FluentBuilder;
 use gpui::{
     Anchor, AnyElement, App, Context, Div, Entity, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+    KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::input::{Enter, Input, InputState};
 use tako_protocol::schedule::CronRead;
@@ -10,19 +9,18 @@ use tako_terminal::visible;
 use super::new::{Field, FormMenu, NewSchedule, When};
 use super::{SchedulesPage, labels};
 use crate::focus::stays_inside;
-use crate::parts::button::text_button;
 use crate::parts::dialog::dialog_box;
 use crate::parts::dropdown::dropdown;
 use crate::parts::menu::under_a_control_in_a_dialog;
 use crate::parts::question::from_anywhere;
 use crate::parts::repo_badge::{BadgeSize, name_of_repo, repo_badge};
+use crate::parts::segments::{segment, segments};
 use crate::pull_requests::draw::{gray_button, main_button, note, other_button};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
 const WIDTH: f32 = 568.;
 const FIELD_HEIGHT: f32 = 32.;
-const SEGMENT_HEIGHT: f32 = 26.;
 const TIME_WIDTH: f32 = 66.;
 
 impl SchedulesPage {
@@ -78,14 +76,11 @@ impl SchedulesPage {
     }
 
     fn when_fields(&self, form: &NewSchedule, window: &Window, cx: &Context<SchedulesPage>) -> Div {
-        let segments = When::ALL.map(|when| segment(when, form.when == when, cx));
-        let segments = div()
-            .flex()
-            .flex_none()
-            .p(px(3.))
-            .rounded(px(8.))
-            .bg(hsla(cx.palette().border))
-            .children(segments);
+        let each = When::ALL.map(|when| {
+            segment(when.id(), when.label(), form.when == when, cx)
+                .on_click(cx.listener(move |page, _, _, cx| page.pick_when(when, cx)))
+        });
+        let segments = segments(each, cx);
         let word = |word: &'static str| note(word, cx.palette().muted, cx).flex_none();
         let time = || {
             field("time-of-a-schedule", &form.time, TextRole::Mono, window, cx)
@@ -253,29 +248,6 @@ fn trouble(form: &NewSchedule, field: Field, cx: &App) -> Option<Div> {
         note(why.to_string(), cx.palette().error, cx)
             .debug_selector(|| "cant-create-the-schedule".to_string()),
     )
-}
-
-fn segment(when: When, is_picked: bool, cx: &Context<SchedulesPage>) -> Stateful<Div> {
-    let palette = cx.palette();
-    let (role, color) = if is_picked {
-        (TextRole::Button, palette.text)
-    } else {
-        (TextRole::Detail, palette.muted)
-    };
-    text_button(div().id(when.id()), when.label(), cx)
-        .debug_selector(move || when.id().to_string())
-        .flex()
-        .items_center()
-        .h(px(SEGMENT_HEIGHT))
-        .px(px(9.))
-        .rounded(px(6.))
-        .text_role(role, cx)
-        .text_color(hsla(color))
-        .when(is_picked, |segment| {
-            segment.bg(hsla(palette.background)).shadow_sm()
-        })
-        .on_click(cx.listener(move |page, _, _, cx| page.pick_when(when, cx)))
-        .child(when.label())
 }
 
 fn answers(form: &NewSchedule, cx: &Context<SchedulesPage>) -> Div {

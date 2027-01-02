@@ -1,4 +1,5 @@
 mod agents;
+mod bots;
 mod definitions;
 pub mod folder_saves;
 mod indexes;
@@ -109,6 +110,7 @@ pub enum ConnectionEvent {
     PracticeChanged(PracticeChanged),
     LearnerChanged,
     NotesChanged,
+    BotsChanged,
     SchedulesChanged,
     ScheduleOutput(ScheduleRunParams),
     PullRequestsChanged,
@@ -1372,6 +1374,7 @@ impl Connection {
             }
             method::LEARNER_CHANGED => cx.emit(ConnectionEvent::LearnerChanged),
             method::NOTE_CHANGED => cx.emit(ConnectionEvent::NotesChanged),
+            method::BOT_CHANGED => cx.emit(ConnectionEvent::BotsChanged),
             method::SCHEDULE_CHANGED => cx.emit(ConnectionEvent::SchedulesChanged),
             method::SCHEDULE_OUTPUT => {
                 if let Some(run) = read_params(notification.params) {

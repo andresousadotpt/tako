@@ -30,6 +30,7 @@ use crate::actions::{
 };
 use crate::arms_page::ArmsPage;
 use crate::arms_page::not_trusted::ReviewTheRepo;
+use crate::bots_page::{BotsPage, OpenSettingsAt};
 use crate::brain_map::{BrainMap, BrainMapEvent};
 use crate::clear_card::BackToProgress;
 use crate::clear_card::place::{self, CodePlace};
@@ -109,6 +110,7 @@ pub struct Workspace {
     settings_page: Entity<SettingsPage>,
     agent_catalog: Entity<AgentCatalogDialog>,
     arms_page: Entity<ArmsPage>,
+    bots_page: Entity<BotsPage>,
     brain_map: Entity<BrainMap>,
     notes_page: Entity<NotesPage>,
     practice_page: Entity<PracticePage>,
@@ -146,6 +148,7 @@ impl Workspace {
         let settings_page = cx.new(|cx| SettingsPage::new(connection.clone(), window, cx));
         let agent_catalog = cx.new(|cx| AgentCatalogDialog::new(connection.clone(), window, cx));
         let arms_page = cx.new(|cx| ArmsPage::new(connection.clone(), window, cx));
+        let bots_page = cx.new(|cx| BotsPage::new(connection.clone(), window, cx));
         let brain_map = cx.new(|cx| BrainMap::new(connection.clone(), window, cx));
         let notes_page = cx.new(|cx| NotesPage::new(connection.clone(), window, cx));
         let practice_page = cx.new(|cx| PracticePage::new(connection.clone(), window, cx));
@@ -231,6 +234,24 @@ impl Workspace {
                 |workspace, _, review: &ReviewTheRepo, cx| workspace.review_the_repo(review, cx),
             ),
             cx.observe(&schedules_page, |_, _, cx| cx.notify()),
+            cx.subscribe_in(
+                &bots_page,
+                window,
+                |workspace, _, ask: &AskAnAgent, window, cx| {
+                    workspace.ask_an_agent(ask.clone(), window, cx)
+                },
+            ),
+            cx.subscribe(&bots_page, |workspace, _, review: &ReviewTheRepo, cx| {
+                workspace.review_the_repo(review, cx)
+            }),
+            cx.subscribe_in(
+                &bots_page,
+                window,
+                |workspace, _, at: &OpenSettingsAt, window, cx| {
+                    workspace.open_settings(Some(at.0), window, cx)
+                },
+            ),
+            cx.observe(&bots_page, |_, _, cx| cx.notify()),
             cx.subscribe_in(
                 &repos_page,
                 window,
@@ -380,6 +401,7 @@ impl Workspace {
             practice_page,
             repos_page,
             schedules_page,
+            bots_page,
             progress_page,
             session_menu,
             rename_session,
@@ -459,6 +481,11 @@ impl Workspace {
     }
 
     #[cfg(test)]
+    pub fn bots_page(&self) -> &Entity<BotsPage> {
+        &self.bots_page
+    }
+
+    #[cfg(test)]
     pub fn schedules_page(&self) -> &Entity<SchedulesPage> {
         &self.schedules_page
     }
@@ -500,6 +527,10 @@ impl Workspace {
         });
         self.repos_page.update(cx, |page, cx| match &selection {
             Selection::Page(Page::Repos) => page.open(cx),
+            _ => page.close(),
+        });
+        self.bots_page.update(cx, |page, cx| match &selection {
+            Selection::Page(Page::Bots) => page.open(cx),
             _ => page.close(),
         });
         self.schedules_page.update(cx, |page, cx| match &selection {
@@ -1158,6 +1189,8 @@ impl Workspace {
             .update(cx, |page, cx| page.set_ask_error(error.as_ref(), cx));
         self.repos_page
             .update(cx, |page, cx| page.set_ask_error(error.clone(), cx));
+        self.bots_page
+            .update(cx, |page, cx| page.set_ask_error(error.clone(), cx));
         self.schedules_page
             .update(cx, |page, cx| page.set_ask_error(error.clone(), cx));
         self.brain_map
@@ -1459,6 +1492,7 @@ impl Render for Workspace {
                     ready: self.practice_page.read(cx).ready(),
                     repos: self.connection.read(cx).repos().len(),
                     failed_schedules: self.schedules_page.read(cx).failed(),
+                    stuck_bots: self.bots_page.read(cx).stuck(),
                     window,
                 },
                 cx,
@@ -1470,6 +1504,7 @@ impl Render for Workspace {
                     new_session: &self.new_session_view,
                     settings: &self.settings_page,
                     arms: &self.arms_page,
+                    bots: &self.bots_page,
                     brain_map: &self.brain_map,
                     notes: &self.notes_page,
                     practice: &self.practice_page,

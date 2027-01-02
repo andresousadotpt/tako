@@ -89,6 +89,7 @@ For anyone who wants to know why tako works this way, or wants to change it. Sta
 | [Scripts](../scripts/README.md)      | What the `make` targets and CI run          |
 | [Docs site](../site/README.md)       | How this site is built from the docs        |
 | [Fonts](../assets/fonts/README.md)   | The fonts tako ships, and their licenses    |
+| [Faces](../assets/faces/README.md)   | The faces a bot can have                    |
 | [Models](../assets/models/README.md) | The model files tako hosts                  |
 | [Spikes](../spikes/README.md)        | Throwaway tests, and what they showed       |
 

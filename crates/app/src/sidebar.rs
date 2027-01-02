@@ -13,6 +13,7 @@ use gpui_component::{Icon, IconName, Sizable};
 use tako_protocol::types::{SessionId, SessionState, SessionSummary};
 
 use crate::actions::ToggleCommandPalette;
+use crate::bots_page::labels::stuck;
 use crate::delete_session::DeleteSession;
 use crate::delete_session::row::{DeleteState, state_line};
 use crate::labels;
@@ -54,6 +55,7 @@ pub struct SidebarData<'a> {
     pub ready: usize,
     pub repos: usize,
     pub failed_schedules: usize,
+    pub stuck_bots: usize,
     pub window: &'a Window,
 }
 
@@ -211,6 +213,10 @@ fn nav_item(page: Page, data: &SidebarData, cx: &Context<Workspace>) -> AnyEleme
         }
         Page::Repos if data.repos > 0 => {
             Some(("repos-count", data.repos.to_string(), palette.muted))
+        }
+        Page::Bots if data.stuck_bots > 0 => {
+            let stuck = stuck(data.stuck_bots);
+            Some(("stuck-bots", stuck, palette.soon))
         }
         Page::Schedules if data.failed_schedules > 0 => {
             let failed = failed(data.failed_schedules);

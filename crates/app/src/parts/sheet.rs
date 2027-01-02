@@ -6,6 +6,7 @@ use gpui::{
     SharedString, Styled, Window, WindowBounds, WindowOptions, div, px, size,
 };
 use gpui_component::input::InputState;
+use tako_protocol::bot::{BotId, Face};
 use tako_protocol::language_server::Severity;
 use tako_protocol::story::{Why, WhyFrom};
 use tako_protocol::trust::{DiffLine, LineChange};
@@ -29,6 +30,7 @@ use crate::parts::dropdown::{dropdown, dropdown_button};
 use crate::parts::empty_tab::empty_tab;
 use crate::parts::error_band::{ErrorBand, PATH_INDENT, error_band};
 use crate::parts::error_line::{ASK_AN_AGENT, ask_button, error_line};
+use crate::parts::face::face;
 use crate::parts::file_header::{FileNote, file_header, file_row, repo_note};
 use crate::parts::fix_menu::{FixGroup, fix_menu, fix_row};
 use crate::parts::hidden_characters::hidden_characters_note;
@@ -49,6 +51,7 @@ use crate::parts::question_card::{
 use crate::parts::radio_list::{RadioRow, radio_list};
 use crate::parts::reason_card::reason_card;
 use crate::parts::repo_badge::{BadgeSize, all_repos_badge, badge_chip, folder_chip, repo_badge};
+use crate::parts::segments::{segment, segments};
 use crate::parts::signature_card::{Piece, signature_card};
 use crate::parts::stage_strip::{StageLook, StagePill, StageStrip, WayBack};
 use crate::parts::status_line::{StatusNote, StatusTone, status_button, status_line};
@@ -98,7 +101,8 @@ impl Render for PartsSheet {
                     .items_start()
                     .gap_8()
                     .child(badges_and_ring(cx))
-                    .child(tags_step_marks_and_pins(cx)),
+                    .child(tags_step_marks_and_pins(cx))
+                    .child(section("Faces of bots", faces(cx), cx)),
             )
             .child(stages(window, cx))
             .child(notices(cx))
@@ -278,6 +282,21 @@ fn badges_and_ring(cx: &App) -> Div {
     )
 }
 
+fn faces(cx: &App) -> Div {
+    let bot = BotId {
+        repo: None,
+        name: "pr-watcher".to_string(),
+    };
+    let all = [
+        Face::Robot,
+        Face::Cat,
+        Face::Ghost,
+        Face::Frog,
+        Face::Initials,
+    ];
+    row().children(all.map(|shown| face(&bot, &shown, 32., cx)))
+}
+
 fn tags_step_marks_and_pins(cx: &App) -> Div {
     let marks = [
         StepMark::Done,
@@ -422,6 +441,13 @@ fn tabs_and_file_headers(cx: &App) -> Div {
                             .child(unsaved_dot("sheet-unsaved", cx)),
                     ),
             )
+            .child(div().flex().py_2().child(segments(
+                [
+                    segment("sheet-segment-on", "Chat", true, cx),
+                    segment("sheet-segment-off", "Runs", false, cx),
+                ],
+                cx,
+            )))
             .child(file_header(
                 "sync-service",
                 "src/sync/client.ts".into(),

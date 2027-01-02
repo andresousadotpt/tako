@@ -7,6 +7,7 @@ use gpui::{
 use gpui_component::ActiveTheme;
 
 use crate::arms_page::ArmsPage;
+use crate::bots_page::BotsPage;
 use crate::brain_map::BrainMap;
 use crate::link_state::{Banner, BannerAction};
 use crate::new_session::NewSessionView;
@@ -35,6 +36,7 @@ pub struct Views<'a> {
     pub new_session: &'a Entity<NewSessionView>,
     pub settings: &'a Entity<SettingsPage>,
     pub arms: &'a Entity<ArmsPage>,
+    pub bots: &'a Entity<BotsPage>,
     pub brain_map: &'a Entity<BrainMap>,
     pub notes: &'a Entity<NotesPage>,
     pub practice: &'a Entity<PracticePage>,
@@ -64,6 +66,7 @@ pub fn render(
 fn content(selection: &Selection, views: &Views, cx: &Context<Workspace>) -> gpui::AnyElement {
     match selection {
         Selection::Home => views.new_session.clone().into_any_element(),
+        Selection::Page(Page::Bots) => views.bots.clone().into_any_element(),
         Selection::Page(Page::BrainMap) => views.brain_map.clone().into_any_element(),
         Selection::Page(Page::Notes) => views.notes.clone().into_any_element(),
         Selection::Page(Page::Practice) => views.practice.clone().into_any_element(),
