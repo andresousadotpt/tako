@@ -227,6 +227,7 @@ mod tests {
             path,
             on: true,
             waits_in_line: false,
+            newest: None,
             paused: None,
             cant_check: None,
             webhook: None,

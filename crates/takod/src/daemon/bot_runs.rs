@@ -1,14 +1,20 @@
 use tako_protocol::RpcError;
+use tako_protocol::agent::PermissionMode;
 use tako_protocol::bot::{BotId, BotRun, BotRunState};
 use tako_protocol::types::SessionId;
 
 use super::Daemon;
 use crate::bots::Stretch;
-use crate::bots::record::{self, BotRecord};
+use crate::bots::record::{self, BotRecord, Setup};
 use crate::sessions::file::SessionFile;
 use crate::sessions::{NewBotRun, Sessions};
 
 const MOST_AT_WORK: usize = 3;
+
+pub enum GoesOn {
+    WithAnAnswer,
+    WithAMessage { setup: Setup, mode: PermissionMode },
+}
 
 impl Daemon {
     pub fn open_bot_run(&self, new: NewBotRun) -> Result<Stretch, RpcError> {
@@ -24,20 +30,25 @@ impl Daemon {
         Ok(stretch)
     }
 
-    pub fn go_on_with_bot_run(&self, run: &SessionId) -> Result<Stretch, RpcError> {
+    pub fn go_on_with_bot_run(&self, run: &SessionId, with: GoesOn) -> Result<Stretch, RpcError> {
         let mut shared = self.shared();
         let file = shared.sessions.get(run);
         let record = file.and_then(|file| file.bot.clone());
         let record = record.ok_or_else(|| RpcError::not_found("run", &run.0))?;
         let name = &record.bot.name;
-        if record.state != BotRunState::Stuck {
+        if matches!(with, GoesOn::WithAnAnswer) && record.state != BotRunState::Stuck {
             let message = format!("{name} doesn't wait for an answer.");
             return Err(RpcError::invalid_request(message));
         }
         refuse_with_no_room(&shared.sessions, &record.bot)?;
         shared.sessions.change(run, |file| {
-            if let Some(record) = &mut file.bot {
-                record.goes_on();
+            let Some(record) = &mut file.bot else {
+                return;
+            };
+            record.goes_on();
+            if let GoesOn::WithAMessage { setup, mode } = with {
+                record.setup = setup;
+                file.mode = mode;
             }
         });
         let stretch = self.bots.begins(run);
@@ -47,8 +58,8 @@ impl Daemon {
         Ok(stretch)
     }
 
-    pub fn has_room_for(&self, bot: &BotId) -> bool {
-        refuse_with_no_room(&self.shared().sessions, bot).is_ok()
+    pub fn room_for(&self, bot: &BotId) -> Result<(), RpcError> {
+        refuse_with_no_room(&self.shared().sessions, bot)
     }
 
     pub fn bot_run_ended(&self) {
@@ -89,6 +100,10 @@ impl Daemon {
         let mut runs: Vec<BotRun> = own.filter_map(record::shown).collect();
         runs.sort_by(|one, other| other.started.cmp(&one.started));
         runs
+    }
+
+    pub fn newest_run_of_bot(&self, bot: &BotId) -> Option<BotRun> {
+        self.runs_of_bot(bot).into_iter().next()
     }
 }
 

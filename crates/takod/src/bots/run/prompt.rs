@@ -23,6 +23,7 @@ const AFTER_ITS_LOOP: &str = "Its changes are in your folder. Check them, and go
 pub fn why_it_starts(started_by: &StartedBy, now: &ZonedDateTime) -> Result<String, String> {
     Ok(match started_by {
         StartedBy::You => "The user started you.".to_string(),
+        StartedBy::Message { text } => format!("The user started you with this message:\n\n{text}"),
         StartedBy::Timer { due, late } => at_a_set_time(due, *late, now),
         StartedBy::PullRequests { changes } => pull_requests_changed(changes)?,
         StartedBy::Command { output } => output_changed(output)?,

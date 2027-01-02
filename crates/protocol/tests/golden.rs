@@ -29,12 +29,12 @@ use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessa
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
 use tako_protocol::blank::{Blank, BlankCheck, BlankReply, BlankState, TaskBlankParams, Versions};
 use tako_protocol::bot::{
-    Bot, BotAnswerParams, BotContent, BotFields, BotId, BotList, BotMemory, BotMemoryParams,
-    BotParams, BotQuestion, BotRun, BotRunState, BotRuns, BotSetOnParams, BotStarted, BotTrigger,
-    BotWebhook, BotWork, BotsToReview, CantCheck, ConfigChange, DropFactParams, Face, FactSource,
-    GitHubEvent, KeepFactParams, KnownFact, MemoryChange, MemoryDid, PullRequestChange,
-    PullRequestHead, Refusal, Reports, SandboxCheck, StartedBy, UndoMemoryParams, WaitingChange,
-    WaitingFact,
+    Bot, BotAllowParams, BotAnswerParams, BotContent, BotFields, BotId, BotList, BotMemory,
+    BotMemoryParams, BotParams, BotQuestion, BotRun, BotRunState, BotRuns, BotSendParams,
+    BotSetOnParams, BotStarted, BotTrigger, BotWebhook, BotWork, BotsToReview, CantCheck,
+    ConfigChange, DropFactParams, Face, FactSource, GitHubEvent, KeepFactParams, KnownFact,
+    MemoryChange, MemoryDid, PullRequestChange, PullRequestHead, Refusal, Reports, SandboxCheck,
+    StartedBy, UndoMemoryParams, WaitingChange, WaitingFact,
 };
 use tako_protocol::business_knowledge::{
     KeepRuleParams, KeepRuleResult, KeptRules, KeptRulesParams, RuleInAPromptParams,
@@ -7109,6 +7109,29 @@ fn bot_messages() -> Vec<(&'static str, String)> {
         ("bot-run-request", request(method::BOT_RUN, Some(bot()))),
         ("bot-run-result", result(BotStarted { run: bot_run_id() })),
         (
+            "bot-send-request",
+            request(
+                method::BOT_SEND,
+                Some(value(BotSendParams {
+                    bot: BotId {
+                        repo: None,
+                        name: "fix-ci".to_string(),
+                    },
+                    text: "Look at the upload test first.".to_string(),
+                })),
+            ),
+        ),
+        (
+            "bot-allow-and-run-request",
+            request(
+                method::BOT_ALLOW_AND_RUN,
+                Some(value(BotAllowParams {
+                    run: bot_run_id(),
+                    what: vec!["npm publish".to_string()],
+                })),
+            ),
+        ),
+        (
             "bot-answer-request",
             request(
                 method::BOT_ANSWER,
@@ -7276,8 +7299,8 @@ fn bot_run_id() -> SessionId {
     SessionId("fix-ci-2026-12-18-0900".to_string())
 }
 
-fn bot_runs() -> BotRuns {
-    let done = BotRun {
+fn done_bot_run() -> BotRun {
+    BotRun {
         run: bot_run_id(),
         started_by: StartedBy::You,
         started: "2026-12-18T09:00:00Z".to_string(),
@@ -7304,7 +7327,10 @@ fn bot_runs() -> BotRuns {
             commit: Some("1a2b3c4d".to_string()),
             pull_request: Some("https://github.com/acme/api/pull/12".to_string()),
         }),
-    };
+    }
+}
+
+fn bot_runs() -> BotRuns {
     let stuck = BotRun {
         run: SessionId("fix-ci-2026-12-17-0900".to_string()),
         started_by: StartedBy::Timer {
@@ -7323,7 +7349,7 @@ fn bot_runs() -> BotRuns {
         only_the_agents_sandbox: None,
         config_changes: Vec::new(),
         work: None,
-        ..done.clone()
+        ..done_bot_run()
     };
     let stopped = BotRun {
         run: SessionId("fix-ci-2026-12-16-0900".to_string()),
@@ -7370,7 +7396,7 @@ fn bot_runs() -> BotRuns {
         ..stopped.clone()
     };
     BotRuns {
-        runs: vec![done, stuck, stopped, failed, triaged],
+        runs: vec![done_bot_run(), stuck, stopped, failed, triaged],
     }
 }
 
@@ -7420,6 +7446,12 @@ fn bot_list() -> BotList {
             goal: "Watch my open PRs until each one is merged.".to_string(),
         }),
         on: repo.is_none(),
+        newest: (name == "pr-watcher").then(|| BotRun {
+            started_by: StartedBy::Message {
+                text: "Look at the upload test first.".to_string(),
+            },
+            ..done_bot_run()
+        }),
         waits_in_line: name == "inbox-triage",
         paused: (name == "deploy-status").then(|| "It started too often.".to_string()),
         cant_check: (name == "pr-watcher").then(|| CantCheck {
@@ -7447,6 +7479,7 @@ fn bot_list() -> BotList {
             message: "No loop is named careful.".to_string(),
         }),
         on: true,
+        newest: None,
         waits_in_line: false,
         paused: None,
         cant_check: None,

@@ -130,6 +130,8 @@ pub const PRACTICE_SOURCE: &str = "practice.source";
 pub const PRACTICE_OPEN_DRILL: &str = "practice.open_drill";
 pub const PRACTICE_CHANGED: &str = "practice.changed";
 pub const BOT_LIST: &str = "bot.list";
+pub const BOT_SEND: &str = "bot.send";
+pub const BOT_ALLOW_AND_RUN: &str = "bot.allow_and_run";
 pub const BOT_ANSWER: &str = "bot.answer";
 pub const BOT_SET_ON: &str = "bot.set_on";
 pub const BOT_RUN: &str = "bot.run";
@@ -294,6 +296,7 @@ pub fn is_only_for_the_app(method: &str) -> bool {
                 | PULL_REQUEST_KEEP_WORKTREE
                 | PULL_REQUEST_DELETE_WORKTREE
                 | BOT_SET_ON
+                | BOT_ALLOW_AND_RUN
                 | BOT_MEMORY_KEEP
                 | BOT_MEMORY_DROP
                 | BOT_MEMORY_UNDO
@@ -354,6 +357,8 @@ mod tests {
     #[test]
     fn only_the_app_turns_a_bot_on() {
         assert!(is_only_for_the_app(BOT_SET_ON));
+        assert!(is_only_for_the_app(BOT_ALLOW_AND_RUN));
+        assert!(!is_only_for_the_app(BOT_SEND));
         assert!(is_only_for_the_app(BOT_MEMORY_KEEP));
         assert!(is_only_for_the_app(BOT_MEMORY_DROP));
         assert!(is_only_for_the_app(BOT_MEMORY_UNDO));

@@ -49,7 +49,7 @@ async fn start_those_with_room(daemon: &Arc<Daemon>, bots: &[Found]) {
     for key in waiting {
         let bot = bots.iter().find(|bot| key_of_bot(bot) == key);
         if let Some(bot) = bot.filter(|bot| bot.on) {
-            if daemon.has_room_for(&bot.id) {
+            if daemon.room_for(&bot.id).is_ok() {
                 start_next_run(daemon, bot, &key).await;
             }
         } else {
@@ -76,7 +76,10 @@ async fn start_next_run(daemon: &Arc<Daemon>, bot: &Found, key: &str) {
 }
 
 fn comes_from_outside(started_by: &StartedBy) -> bool {
-    !matches!(started_by, StartedBy::You | StartedBy::Timer { .. })
+    !matches!(
+        started_by,
+        StartedBy::You | StartedBy::Message { .. } | StartedBy::Timer { .. }
+    )
 }
 
 fn watched(found: &Found) -> Watched {

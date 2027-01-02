@@ -3,6 +3,7 @@ pub mod bot;
 pub mod check;
 pub mod fields;
 mod folder;
+pub mod frontmatter;
 pub mod loop_file;
 pub mod name;
 mod nearest;

@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"bot.send","params":{"bot":{"name":"fix-ci","repo":null},"text":"Look at the upload test first."}}

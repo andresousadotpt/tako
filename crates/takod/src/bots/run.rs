@@ -1,7 +1,9 @@
+mod allow;
 mod ending;
 mod its_loop;
 mod limits;
 mod memory;
+mod message;
 mod old;
 mod place;
 mod prompt;
@@ -15,10 +17,12 @@ use tako_protocol::arm::{ArmId, ArmPromptParams};
 use tako_protocol::bot::{BotId, BotQuestion, BotRunState, PullRequestHead, Refusal, StartedBy};
 use tako_protocol::types::SessionId;
 
+pub use self::allow::allow_and_run;
 use self::ending::Ending;
 pub use self::ending::{finish, left_by_a_stopped_takod};
 pub use self::its_loop::{ITS_LOOP_WORKS, loop_moved, run_its_loop};
 pub use self::memory::uses;
+pub use self::message::send;
 pub use self::place::find as folder_of;
 use super::Stretch;
 use super::found::{self, Found};
@@ -27,14 +31,14 @@ use super::record::{self, BotRecord, Part, PullRequestText, Setup};
 use super::servers;
 use crate::arm_methods::{self, NewArm};
 use crate::arms;
-use crate::comeback_methods;
-use crate::daemon::Daemon;
+use crate::daemon::{Daemon, GoesOn};
 use crate::definitions::bot::Bot;
 use crate::loops::of_a_bot;
 use crate::loops::record::RunArmState;
 use crate::model_settings::{Levels, your_default};
 use crate::sessions::NewBotRun;
 use crate::sessions::file::SessionFile;
+use crate::timer::key_of;
 
 const TOOL_CALL: &str = "tool_call";
 const NO_ANSWER: &str = "Write an answer first.";
@@ -50,7 +54,9 @@ pub async fn start(
     let found = found::one(daemon, id).await?;
     let bot = ready_to_run(&found)?;
     let needs = find_what_it_needs(daemon, &found, bot, &started_by).await?;
-    open_and_begin(daemon, (id, bot), Ok(needs), started_by).await
+    let run = open_and_begin(daemon, (id, bot), Ok(needs), started_by).await?;
+    daemon.timer().resume(&key_of(id.repo.as_ref(), &id.name));
+    Ok(run)
 }
 
 pub async fn start_from_the_line(
@@ -172,7 +178,7 @@ fn new_record(daemon: &Daemon, id: &BotId, bot: &Bot, started_by: StartedBy) -> 
 
 fn brings_from_outside(started_by: &StartedBy) -> Option<String> {
     match started_by {
-        StartedBy::You | StartedBy::Timer { .. } => None,
+        StartedBy::You | StartedBy::Message { .. } | StartedBy::Timer { .. } => None,
         StartedBy::PullRequests { .. } => Some(PULL_REQUEST.to_string()),
         StartedBy::Command { .. } => Some(COMMAND.to_string()),
         StartedBy::Webhook { .. } => Some(WEBHOOK.to_string()),
@@ -214,20 +220,24 @@ pub async fn answer(daemon: &Arc<Daemon>, run: &SessionId, answer: &str) -> Resu
     let asked = file
         .bot
         .and_then(|record| Some((record.bot, record.question?)));
-    let stretch = daemon.go_on_with_bot_run(run)?;
+    let stretch = daemon.go_on_with_bot_run(run, GoesOn::WithAnAnswer)?;
     super::changed(daemon);
     limits::end_after_its_time(daemon, &stretch);
     if let Some((bot, question)) = asked {
         memory::save_your_answer(daemon, bot, &question.text, answer).await;
     }
+    tell(daemon, &stretch, arm, answer).await;
+    Ok(())
+}
+
+async fn tell(daemon: &Arc<Daemon>, stretch: &Stretch, arm: ArmId, text: &str) {
     let prompt = ArmPromptParams {
         arm,
-        prompt: answer.to_string(),
+        prompt: text.to_string(),
     };
-    if let Err(error) = comeback_methods::prompt_an_ended_arm(daemon, &prompt).await {
-        finish(daemon, &stretch, Ending::failed(error.message)).await;
+    if let Err(error) = arm_methods::send_yours(daemon, prompt).await {
+        finish(daemon, stretch, Ending::failed(error.message)).await;
     }
-    Ok(())
 }
 
 pub async fn stop(daemon: &Arc<Daemon>, id: &BotId) -> Result<(), RpcError> {
@@ -294,9 +304,13 @@ pub fn heard(daemon: &Daemon, session: &SessionId, update: &Value) {
 fn turn_ended(daemon: &Arc<Daemon>, stretch: Stretch, arm: &ArmId) {
     let gets_more_to_do =
         daemon.bots().its_loop_works(&stretch.run) || daemon.arms().has_a_prompt(arm);
+    let you_said_more = daemon.arms().has_your_prompt(arm);
     let used_a_tool = daemon.bots().take_used_a_tool(&stretch.run) || gets_more_to_do;
     let mut ending = None;
     daemon.change_bot_run(&stretch.run, |record| {
+        if you_said_more {
+            record.hears_you();
+        }
         record.count_a_turn(used_a_tool);
         ending = said_it_ends(record).or_else(|| limits::reached(record));
     });
@@ -348,8 +362,21 @@ fn end_after_its_last_words(daemon: &Arc<Daemon>, session: &SessionId, ending: E
     let daemon = Arc::clone(daemon);
     tokio::spawn(async move {
         tokio::time::sleep(daemon.config().bots.for_last_words).await;
-        finish(&daemon, &stretch, ending).await;
+        if !you_said_more_since(&daemon, &stretch.run) {
+            finish(&daemon, &stretch, ending).await;
+        }
     });
+}
+
+fn you_said_more_since(daemon: &Daemon, run: &SessionId) -> bool {
+    let Ok(file) = daemon.session_file(run) else {
+        return false;
+    };
+    let waits = record::own_arm(&file).is_some_and(|own| daemon.arms().has_your_prompt(&own.arm));
+    waits
+        || file
+            .bot
+            .is_some_and(|record| said_it_ends(&record).is_none())
 }
 
 fn finish_later(daemon: &Arc<Daemon>, stretch: Stretch, ending: Ending) {

@@ -412,12 +412,17 @@ pub async fn prompt(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
         arm: field(params.as_ref(), "arm")?,
         prompt: field(params.as_ref(), "prompt")?,
     };
+    send_yours(&daemon, params).await?;
+    Ok(Empty {})
+}
+
+pub async fn send_yours(daemon: &Arc<Daemon>, params: ArmPromptParams) -> Result<(), RpcError> {
     daemon.arms().until_saved(&params.arm).await;
-    let new_worktree = go_on::after_a_merge(&daemon, &params.arm).await?;
-    let update = match comeback_methods::prompt_an_ended_arm(&daemon, &params).await? {
+    let new_worktree = go_on::after_a_merge(daemon, &params.arm).await?;
+    let update = match comeback_methods::prompt_an_ended_arm(daemon, &params).await? {
         Revived::Now(Some(shown)) => shown,
         Revived::Now(None) | Revived::Taken => {
-            arms::submit_yours(&daemon, &params.arm, params.prompt)?
+            arms::submit_yours(daemon, &params.arm, params.prompt)?
         }
     };
     let new_worktree = new_worktree.map(|new| new.to_update());
@@ -431,7 +436,7 @@ pub async fn prompt(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
         };
         daemon.notify_apps(method::ARM_UPDATE, update);
     }
-    Ok(Empty {})
+    Ok(())
 }
 
 pub fn cancel(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError> {

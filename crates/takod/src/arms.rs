@@ -290,6 +290,15 @@ impl Arms {
             .is_some_and(|entry| !entry.waiting.is_empty())
     }
 
+    pub fn has_your_prompt(&self, arm: &ArmId) -> bool {
+        let registry = self.registry();
+        let entry = registry.arms.get(arm);
+        entry.is_some_and(|entry| {
+            let mut waiting = entry.waiting.iter();
+            waiting.any(|prompt| matches!(prompt, QueuedPrompt::Yours(_)))
+        })
+    }
+
     pub fn remove(&self, arm: &ArmId) -> bool {
         let mut registry = self.registry();
         let Some(entry) = registry.take_out(arm) else {

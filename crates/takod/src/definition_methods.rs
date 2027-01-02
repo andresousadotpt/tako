@@ -165,6 +165,30 @@ fn write<T>(
     }
 }
 
+pub fn save_change<T>(
+    daemon: &Daemon,
+    kind: &Kind<T>,
+    repo: Option<&Path>,
+    (path, before): (&Path, &str),
+    after: &str,
+) -> Result<(), RpcError> {
+    (kind.parse)(path, after).map_err(|error| RpcError::internal(error.message))?;
+    if let Some(folder) = repo {
+        let edit = RepoEdit {
+            before: Some(before.as_bytes().to_vec()),
+            after: after.as_bytes().to_vec(),
+        };
+        trust_own_file(daemon, folder, kind.folder, path, &edit)?;
+    }
+    atomic::replace_file(path, after.as_bytes()).map_err(|error| {
+        RpcError::internal(format!("tako can't write {}: {error}", path.display()))
+    })?;
+    if let Some(folder) = repo {
+        trust_methods::check_now(daemon, folder);
+    }
+    Ok(())
+}
+
 pub fn trust_own_file(
     daemon: &Daemon,
     folder: &Path,

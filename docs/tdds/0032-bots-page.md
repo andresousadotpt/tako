@@ -160,8 +160,8 @@ Only the app can send the last seven. So no arm or bot can give a bot more right
 
 ## Plan
 
-1. **Messages for the chat.** `bot.list` with the newest run and every field, `bot.send`, and `bot.allow_and_run`.
-2. **Messages to set up.** `bot.add`, `bot.save`, `bot.set_face`, `bot.delete`, and the two for memory.
+1. **Messages for the chat.** `bot.list` with the newest run, `bot.send`, and `bot.allow_and_run`. Done, since [TDD 0030](0030-bots.md#your-messages) has them too.
+2. **Messages to set up.** `bot.list` with every field, the file's hash, and why a bot reads text from strangers. `bot.add`, `bot.save`, `bot.set_face`, `bot.delete`, and the two for memory.
 3. **The list and the goal card,** with **Start now**, **Stop**, **Turn on** (#128), and what goes wrong.
 4. **The chat.** The rows, the cards at the end of a run, and your messages.
 5. **Runs.**

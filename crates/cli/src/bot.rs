@@ -151,6 +151,7 @@ mod tests {
             }),
             on,
             waits_in_line: false,
+            newest: None,
             paused: None,
             cant_check: None,
             webhook: None,

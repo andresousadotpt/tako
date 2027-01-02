@@ -31,6 +31,7 @@ use tokio::sync::{oneshot, watch};
 use tokio::time::timeout;
 
 use self::awake::StaysAwake;
+pub use self::bot_runs::GoesOn;
 use crate::activity::Activity;
 use crate::agents::Agents;
 use crate::arms::Arms;

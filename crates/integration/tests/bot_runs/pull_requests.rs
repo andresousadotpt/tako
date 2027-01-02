@@ -74,6 +74,31 @@ fn a_bot_opens_a_draft_pull_request_from_its_own_branch() {
 }
 
 #[test]
+fn more_work_goes_to_the_pull_request_that_the_bot_opened() {
+    let steps = format!("{WRITES}{OPENS}");
+    let hosted = hosted(&steps, &["sign-in", "find-none", "open-draft", "read"]);
+    let bot = &hosted.bot;
+    bot.run_to_its_end();
+    for (file, ends) in [("test.txt", OPENS), ("more.txt", DONE)] {
+        let writes = format!("    - write: {{ path: {file}, text: fixed }}\n");
+        bot.says(&format!("{LOADS}{writes}{ends}"));
+
+        bot.hears("Go on.");
+
+        let run = bot.until(|run| run.state != BotRunState::Working);
+        assert_eq!(run.state, BotRunState::Done, "{:?}", run.why);
+        assert!(run.problems.is_empty(), "{:?}", run.problems);
+        assert_eq!(run.work.unwrap().pull_request.as_deref(), Some(URL));
+    }
+    assert_eq!(bot.runs().len(), 1);
+    let pushed = ["show", "--format=", "--name-only", BRANCH];
+    assert_eq!(git(hosted.remote.path(), &pushed).trim(), "test.txt");
+    let calls = hosted.gh.calls();
+    let opened = calls.iter().filter(|call| call.args[1] == "create").count();
+    assert_eq!(opened, 1);
+}
+
+#[test]
 fn nothing_leaves_the_mac_when_the_bot_asks_for_no_pull_request() {
     let hosted = hosted(&format!("{WRITES}{DONE}"), &[]);
 

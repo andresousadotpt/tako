@@ -400,6 +400,14 @@ impl Connection {
                 id,
                 bot_methods::run(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::BOT_SEND => self.reply_later(
+                id,
+                bot_methods::send(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::BOT_ALLOW_AND_RUN => self.reply_later(
+                id,
+                bot_methods::allow_and_run(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::BOT_ANSWER => self.reply_later(
                 id,
                 bot_methods::answer(Arc::clone(&self.daemon), params.cloned()),

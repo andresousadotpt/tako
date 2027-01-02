@@ -107,6 +107,12 @@ impl BotRecord {
         self.state = BotRunState::Working;
         self.ended = None;
         self.why = None;
+        self.hears_you();
+    }
+
+    pub fn hears_you(&mut self) {
+        self.report = None;
+        self.asked_for = None;
         self.question = None;
         self.turns = 0;
         self.turns_with_no_tool = 0;

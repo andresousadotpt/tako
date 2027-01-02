@@ -36,7 +36,7 @@ impl Origin {
 
     pub fn of(run: &BotRecord) -> Origin {
         let from = run.outside.clone().or_else(|| match run.started_by {
-            StartedBy::You => None,
+            StartedBy::You | StartedBy::Message { .. } => None,
             StartedBy::Timer { .. }
             | StartedBy::PullRequests { .. }
             | StartedBy::Command { .. }

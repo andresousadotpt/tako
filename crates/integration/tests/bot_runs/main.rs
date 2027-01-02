@@ -1,3 +1,4 @@
+mod chat;
 mod command;
 mod heartbeat;
 mod its_loop;

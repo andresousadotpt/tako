@@ -98,8 +98,8 @@ pub async fn finish(daemon: &Arc<Daemon>, stretch: &Stretch, ending: Ending) {
         if !left_nothing_running {
             record.add_problem(STILL_RUNS.to_string());
         }
-        record.commit = kept.commit;
-        record.pull_request = kept.pull_request;
+        record.commit = kept.commit.or(record.commit.take());
+        record.pull_request = kept.pull_request.or(record.pull_request.take());
         if let Some(problem) = kept.problem {
             record.add_problem(problem);
         }

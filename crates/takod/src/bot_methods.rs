@@ -19,7 +19,7 @@ use crate::definitions::bot::{self as file, Heartbeat, Trigger, Watches};
 use crate::params::field;
 use crate::session_methods::in_background;
 use crate::switches;
-use crate::timer::{Kind, key_of};
+use crate::timer::Kind;
 
 pub async fn list(daemon: Arc<Daemon>) -> Result<BotList, RpcError> {
     let all = found::all(&daemon).await;
@@ -37,8 +37,23 @@ pub async fn list(daemon: Arc<Daemon>) -> Result<BotList, RpcError> {
 pub async fn run(daemon: Arc<Daemon>, params: Option<Value>) -> Result<BotStarted, RpcError> {
     let bot: BotId = field(params.as_ref(), "bot")?;
     let run = run::start(&daemon, &bot, StartedBy::You).await?;
-    let key = key_of(bot.repo.as_ref(), &bot.name);
-    daemon.timer().resume(&key);
+    Ok(BotStarted { run })
+}
+
+pub async fn send(daemon: Arc<Daemon>, params: Option<Value>) -> Result<BotStarted, RpcError> {
+    let bot: BotId = field(params.as_ref(), "bot")?;
+    let text: String = field(params.as_ref(), "text")?;
+    let run = run::send(&daemon, &bot, &text).await?;
+    Ok(BotStarted { run })
+}
+
+pub async fn allow_and_run(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<BotStarted, RpcError> {
+    let run: SessionId = field(params.as_ref(), "run")?;
+    let what: Vec<String> = field(params.as_ref(), "what")?;
+    let run = run::allow_and_run(&daemon, &run, &what).await?;
     Ok(BotStarted { run })
 }
 
@@ -105,6 +120,7 @@ fn shown(daemon: &Daemon, found: Found, now: &ZonedDateTime) -> Bot {
             Ok(read) => BotContent::Fields(fields_of(read, &found.path, found.on, now)),
             Err(error) => BotContent::Error(error),
         },
+        newest: daemon.newest_run_of_bot(&found.id),
         id: found.id,
         path: found.path,
         on: found.on,

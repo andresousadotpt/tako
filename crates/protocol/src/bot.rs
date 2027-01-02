@@ -28,6 +28,7 @@ pub struct Bot {
     pub path: PathBuf,
     pub content: BotContent,
     pub on: bool,
+    pub newest: Option<BotRun>,
     pub waits_in_line: bool,
     pub paused: Option<String>,
     pub cant_check: Option<CantCheck>,
@@ -132,6 +133,9 @@ pub struct BotRun {
 #[serde(rename_all = "snake_case")]
 pub enum StartedBy {
     You,
+    Message {
+        text: String,
+    },
     Timer {
         due: String,
         late: Option<Late>,
@@ -205,6 +209,18 @@ pub enum BotRunState {
 pub struct BotQuestion {
     pub text: String,
     pub choices: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotSendParams {
+    pub bot: BotId,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotAllowParams {
+    pub run: SessionId,
+    pub what: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -347,6 +363,14 @@ impl Client {
 
     pub fn run_bot(&self, bot: &BotId) -> Result<BotStarted, CallError> {
         self.call(method::BOT_RUN, params(bot))
+    }
+
+    pub fn send_to_bot(&self, params: &BotSendParams) -> Result<BotStarted, CallError> {
+        self.call_with(method::BOT_SEND, params)
+    }
+
+    pub fn allow_and_run_bot(&self, params: &BotAllowParams) -> Result<BotStarted, CallError> {
+        self.call_with(method::BOT_ALLOW_AND_RUN, params)
     }
 
     pub fn answer_bot(&self, answer: &BotAnswerParams) -> Result<Empty, CallError> {
