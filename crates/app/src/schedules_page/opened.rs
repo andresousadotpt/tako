@@ -1,9 +1,12 @@
 use gpui::{Context, ScrollHandle};
 use tako_protocol::CallError;
+use tako_protocol::notifier::NotificationButton;
 use tako_protocol::schedule::{
     RunId, RunOutcome, ScheduleId, ScheduleLog, ScheduleRun, ScheduleRunParams, ScheduleRuns,
 };
 
+use super::ask::about_a_run;
+use super::labels::why_it_failed;
 use super::{SchedulesPage, run_of};
 
 pub(super) struct Opened {
@@ -12,6 +15,7 @@ pub(super) struct Opened {
     pub shows_all: bool,
     pub log: Option<Log>,
     pub scroll: ScrollHandle,
+    pub button: Option<NotificationButton>,
     shown: ShownRun,
 }
 
@@ -42,6 +46,7 @@ impl Opened {
             shows_all: false,
             log: None,
             scroll: ScrollHandle::new(),
+            button: None,
             shown: ShownRun::NewestThatMatters,
         }
     }
@@ -233,6 +238,20 @@ impl SchedulesPage {
             read: read.map_err(|error| error.to_string()),
         });
         opened.scroll.scroll_to_bottom();
+        if let Some(NotificationButton::AskAnAgent) = opened.button.take() {
+            self.ask_about_the_shown_run(cx);
+        }
         cx.notify();
+    }
+
+    fn ask_about_the_shown_run(&self, cx: &mut Context<SchedulesPage>) {
+        let Some(opened) = &self.opened else {
+            return;
+        };
+        let failed = opened.shown_run().filter(|run| run.outcome.has_failed());
+        if let Some((schedule, run)) = self.schedule(&opened.schedule).zip(failed) {
+            let why = why_it_failed(run, opened.log_text(&run.id));
+            cx.emit(about_a_run(schedule, run, why, &self.now()));
+        }
     }
 }

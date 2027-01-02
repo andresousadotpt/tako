@@ -141,7 +141,8 @@ use tako_protocol::note::{
 };
 use tako_protocol::notifier::{
     About, AppInFrontParams, AppShowParams, CanPost, NotificationButton, NotificationCanPostResult,
-    NotificationClearParams, NotificationLevel, NotificationPostParams, NotificationPostResult,
+    NotificationClearParams, NotificationClickedParams, NotificationLevel, NotificationPostParams,
+    NotificationPostResult,
 };
 use tako_protocol::permission::{
     PermissionAnswerParams, PermissionAsked, PermissionClosed, PermissionId, PermissionListParams,
@@ -4464,9 +4465,7 @@ fn core_messages() -> Vec<(&'static str, String)> {
             "app-show-request",
             request(
                 method::APP_SHOW,
-                Some(value(AppShowParams {
-                    about: About::Session(session()),
-                })),
+                Some(value(AppShowParams::from(About::Session(session())))),
             ),
         ),
         ("app-show-result", result(Empty {})),
@@ -7788,6 +7787,26 @@ fn notifier_messages() -> Vec<(&'static str, String)> {
                 NotificationClearParams {
                     keys: vec![About::Session(session()).key(), About::Practice.key()],
                 },
+            ),
+        ),
+        (
+            "notification-clicked-request",
+            request(
+                method::NOTIFICATION_CLICKED,
+                Some(value(NotificationClickedParams {
+                    key: failed.key(),
+                    button: Some(NotificationButton::AskAnAgent),
+                })),
+            ),
+        ),
+        (
+            "app-show-request-with-a-button",
+            request(
+                method::APP_SHOW,
+                Some(value(AppShowParams {
+                    about: failed.clone(),
+                    button: Some(NotificationButton::AskAnAgent),
+                })),
             ),
         ),
         (

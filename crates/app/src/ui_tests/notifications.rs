@@ -52,6 +52,22 @@ fn a_notification_about_a_schedule_opens_its_newest_run(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn ask_an_agent_under_a_notification_asks_about_the_failed_run(cx: &mut TestAppContext) {
+    let harness = Harness::start_with(cx, super::schedules_page::a_failed_backup(), true);
+    let backup = json!({"repo": null, "name": "backup"});
+    let params = json!({"about": {"schedule": backup}, "button": "ask_an_agent"});
+    harness.takod.ask_app(9, method::APP_SHOW, Some(params));
+    cx.run_until_parked();
+    let asked = last(&harness, method::ERROR_ASK);
+    assert_eq!(
+        asked["source"],
+        json!({"kind": "schedule", "schedule": backup, "run": "two"})
+    );
+    assert_eq!(asked["shown"]["message"], "no space left, exit 1");
+    assert_eq!(harness.calls_to(method::ERROR_ASK), 1);
+}
+
+#[gpui::test]
 fn a_notification_about_practice_opens_practice(cx: &mut TestAppContext) {
     let harness = Harness::start(cx);
     show(&harness, json!("practice"), cx);

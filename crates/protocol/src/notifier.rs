@@ -83,6 +83,12 @@ pub struct NotificationClearParams {
     pub keys: Vec<NotificationKey>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotificationClickedParams {
+    pub key: NotificationKey,
+    pub button: Option<NotificationButton>,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CanPost {
@@ -101,6 +107,17 @@ pub struct NotificationCanPostResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppShowParams {
     pub about: About,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub button: Option<NotificationButton>,
+}
+
+impl From<About> for AppShowParams {
+    fn from(about: About) -> AppShowParams {
+        AppShowParams {
+            about,
+            button: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,6 +128,13 @@ pub struct AppInFrontParams {
 impl Client {
     pub fn listen_for_notifications(&self) -> Result<Empty, CallError> {
         self.call_as_app(method::NOTIFICATION_LISTEN, &Empty {})
+    }
+
+    pub fn say_it_was_clicked(
+        &self,
+        clicked: &NotificationClickedParams,
+    ) -> Result<Empty, CallError> {
+        self.call_as_app(method::NOTIFICATION_CLICKED, clicked)
     }
 
     pub fn can_post_notifications(&self) -> Result<NotificationCanPostResult, CallError> {

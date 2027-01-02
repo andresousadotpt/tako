@@ -1,3 +1,4 @@
+use serde_json::Value;
 use tako_protocol::bot::{BotId, Reports};
 use tako_protocol::notifier::{About, NotificationButton};
 use tako_protocol::schedule::{RunOutcome, ScheduleId};
@@ -6,6 +7,12 @@ use tako_protocol::types::SessionId;
 const NEEDS_AN_ANSWER: &str = "It needs your answer.";
 const NO_REASON: &str = "Open it to see what happened.";
 const GUESS_WAITS: &str = "Your guess waits";
+const ASKS_TO_RUN: &str = "asks to run a command";
+const ASKS_TO_CHANGE: &str = "asks to change a file";
+const ASKS_TO_OPEN: &str = "asks to open a web page";
+const ASKS: &str = "asks for permission";
+const COMMAND: &str = "/rawInput/command";
+const TITLE: &str = "/title";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum News {
@@ -13,13 +20,14 @@ pub enum News {
     BotIsDone(Option<Reports>),
     ScheduleFailed,
     GuessWaits,
+    AgentAsks,
     PracticeIsReady,
 }
 
 impl News {
     pub fn needs_you(self) -> bool {
         match self {
-            News::BotNeedsYou | News::ScheduleFailed | News::GuessWaits => true,
+            News::BotNeedsYou | News::ScheduleFailed | News::GuessWaits | News::AgentAsks => true,
             News::BotIsDone(_) | News::PracticeIsReady => false,
         }
     }
@@ -79,6 +87,23 @@ impl Event {
         }
     }
 
+    pub fn agent_asks(session: &SessionId, agent: &str, tool_call: &Value) -> Event {
+        let text_at = |pointer| tool_call.pointer(pointer).and_then(Value::as_str);
+        let text = text_at(COMMAND).or_else(|| text_at(TITLE));
+        let what = match tool_call["kind"].as_str() {
+            Some("execute") => ASKS_TO_RUN,
+            Some("edit" | "delete" | "move") => ASKS_TO_CHANGE,
+            Some("fetch") => ASKS_TO_OPEN,
+            _ => ASKS,
+        };
+        Event {
+            about: About::Session(session.clone()),
+            news: News::AgentAsks,
+            title: format!("{agent} {what}"),
+            text: text.unwrap_or_default().to_string(),
+        }
+    }
+
     pub fn practice_is_ready(count: usize) -> Event {
         let title = match count {
             1 => "1 practice item is ready".to_string(),
@@ -104,6 +129,8 @@ fn about_a_bot(bot: &BotId, news: News, what: &str, text: &str) -> Event {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     fn schedule() -> ScheduleId {
@@ -121,6 +148,22 @@ mod tests {
         assert_eq!(failed.text, "exit 1");
         assert_eq!(of(RunOutcome::Exited { code: 0 }), None);
         assert_eq!(of(RunOutcome::Stopped), None);
+    }
+
+    #[test]
+    fn an_agent_says_what_it_asks_for() {
+        let asks =
+            |tool_call| Event::agent_asks(&SessionId("1".to_string()), "Claude Code", &tool_call);
+        let runs = asks(
+            json!({"kind": "execute", "title": "Run the tests", "rawInput": {"command": "npm test"}}),
+        );
+        assert_eq!(runs.title, "Claude Code asks to run a command");
+        assert_eq!(runs.text, "npm test");
+        let edits = asks(json!({"kind": "edit", "title": "Edit src/net.ts"}));
+        assert_eq!(edits.title, "Claude Code asks to change a file");
+        let other = asks(json!({}));
+        assert_eq!(other.title, "Claude Code asks for permission");
+        assert_eq!(other.text, "");
     }
 
     #[test]

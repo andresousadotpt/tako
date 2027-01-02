@@ -527,6 +527,13 @@ impl Arms {
         self.registry().permissions.list(session)
     }
 
+    pub fn newest_permission(&self, session: &SessionId) -> Option<(String, PermissionAsked)> {
+        let registry = self.registry();
+        let asked = registry.permissions.list(Some(session)).pop()?;
+        let agent = registry.arms.get(&asked.arm)?.agent.clone();
+        Some((agent, asked))
+    }
+
     fn select(&self, keep: impl Fn(&ArmEntry) -> bool) -> Vec<ArmId> {
         self.registry()
             .arms

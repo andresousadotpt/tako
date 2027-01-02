@@ -102,7 +102,7 @@ struct Shared {
     clients: Clients,
     work: Work,
     draining: bool,
-    to_show: Option<About>,
+    to_show: Option<AppShowParams>,
     sent_states: States,
 }
 
@@ -120,6 +120,11 @@ impl Shared {
             terminals,
             draining: self.draining,
         }
+    }
+
+    fn title_of(&self, session: &SessionId) -> Option<String> {
+        let file = self.sessions.get(session)?;
+        title::of(file).or_folders(self.sessions.your_folders_of(file))
     }
 
     fn with_its_session(&self, terminal: RunningTerminal) -> RunningTerminal {
@@ -650,9 +655,9 @@ impl Daemon {
         self.pull_requests.forget(session);
         self.pull_request_stories.forget(session);
         let mut shared = self.shared();
-        if shared.to_show == Some(About::Session(session.clone())) {
-            shared.to_show = None;
-        }
+        let is_about_it =
+            |wanted: &mut AppShowParams| wanted.about == About::Session(session.clone());
+        shared.to_show.take_if(is_about_it);
         shared.notify_status_changed(&self.terminals);
         self.send_session_states(&mut shared);
     }
@@ -810,27 +815,40 @@ impl Daemon {
     fn send_session_states(&self, shared: &mut Shared) {
         let now = self.session_states(shared);
         for changed in state::changes(&shared.sent_states, &now) {
-            self.tell_if_a_guess_waits(shared, &changed);
+            self.tell_if_it_waits(shared, &changed);
             shared.notify_apps(method::SESSION_STATE, changed);
         }
         shared.sent_states = now;
     }
 
-    fn tell_if_a_guess_waits(&self, shared: &Shared, changed: &SessionStateChanged) {
+    fn tell_if_it_waits(&self, shared: &Shared, changed: &SessionStateChanged) {
         let session = &changed.session;
         let waited_before = state::of(&shared.sent_states, session).waits_for;
         if waited_before == changed.waits_for {
             return;
         }
-        let file = shared.sessions.get(session);
-        let title =
-            file.and_then(|file| title::of(file).or_folders(shared.sessions.your_folders_of(file)));
-        if changed.waits_for == Some(WaitsFor::Guess) {
-            let event = Event::guess_waits(session, title.unwrap_or_default());
+        let event = match changed.waits_for {
+            Some(WaitsFor::Guess) => {
+                let title = shared.title_of(session).unwrap_or_default();
+                Some(Event::guess_waits(session, title))
+            }
+            Some(WaitsFor::Permission) if !shared.clients.has_ready_app() => {
+                self.permission_asked_in(session)
+            }
+            _ => None,
+        };
+        let had_one = matches!(waited_before, Some(WaitsFor::Guess | WaitsFor::Permission));
+        if let Some(event) = event {
             self.notifications.tell(event);
-        } else if waited_before == Some(WaitsFor::Guess) {
+        } else if had_one {
             self.notifications.clear(&About::Session(session.clone()));
         }
+    }
+
+    fn permission_asked_in(&self, session: &SessionId) -> Option<Event> {
+        let (agent, asked) = self.arms.newest_permission(session)?;
+        let agent = self.agents.shown_name(&agent);
+        Some(Event::agent_asks(session, &agent, &asked.tool_call))
     }
 
     pub fn next_connection_id(&self) -> ConnectionId {
@@ -867,7 +885,7 @@ impl Daemon {
         kind: ClientKind,
         protocol_matches: bool,
         outbox: Outbox,
-    ) -> Option<About> {
+    ) -> Option<AppShowParams> {
         let mut shared = self.shared();
         shared
             .clients
@@ -1027,8 +1045,8 @@ impl Daemon {
         }
     }
 
-    pub async fn show_in_app(&self, about: About) -> bool {
-        let Some(reply) = self.ask_app_to_show(about) else {
+    pub async fn show_in_app(&self, wanted: impl Into<AppShowParams>) -> bool {
+        let Some(reply) = self.ask_app_to_show(wanted.into()) else {
             return false;
         };
         matches!(
@@ -1037,13 +1055,13 @@ impl Daemon {
         )
     }
 
-    fn ask_app_to_show(&self, about: About) -> Option<oneshot::Receiver<Outcome>> {
+    fn ask_app_to_show(&self, wanted: AppShowParams) -> Option<oneshot::Receiver<Outcome>> {
         let mut shared = self.shared();
         if !shared.clients.has_ready_app() {
-            shared.to_show = Some(about);
+            shared.to_show = Some(wanted);
             return None;
         }
-        let params = serde_json::to_value(AppShowParams { about }).ok()?;
+        let params = serde_json::to_value(wanted).ok()?;
         shared.clients.ask_newest_app(method::APP_SHOW, params)
     }
 
@@ -1171,9 +1189,9 @@ mod tests {
     fn a_session_opened_with_no_app_waits_for_the_app() {
         let daemon = daemon();
         let session = About::Session(SessionId("1".to_string()));
-        assert!(daemon.ask_app_to_show(session.clone()).is_none());
+        assert!(daemon.ask_app_to_show(session.clone().into()).is_none());
         let (outbox, _lines) = tokio::sync::mpsc::unbounded_channel();
         let to_show = daemon.register(1, ClientKind::App, true, outbox);
-        assert_eq!(to_show, Some(session));
+        assert_eq!(to_show, Some(session.into()));
     }
 }

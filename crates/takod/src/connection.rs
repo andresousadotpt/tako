@@ -330,6 +330,10 @@ impl Connection {
             method::NOTIFICATION_LISTEN => {
                 self.reply(id, Ok(notification_methods::listen(&self.daemon, self.id)));
             }
+            method::NOTIFICATION_CLICKED => {
+                let clicked = notification_methods::clicked(&self.daemon, params);
+                self.reply(id, clicked);
+            }
             method::NOTIFICATION_CAN_POST => {
                 self.reply(id, Ok(notification_methods::can_post(&self.daemon)));
             }
@@ -1059,9 +1063,9 @@ impl Connection {
             let error = RpcError::protocol_mismatch(hello.protocol, self.daemon.mismatch_data());
             self.reply::<Empty>(id, Err(error));
         }
-        if let Some(about) = to_show {
+        if let Some(wanted) = to_show {
             let daemon = Arc::clone(&self.daemon);
-            tokio::spawn(async move { daemon.show_in_app(about).await });
+            tokio::spawn(async move { daemon.show_in_app(wanted).await });
         }
     }
 

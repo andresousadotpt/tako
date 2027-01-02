@@ -25,6 +25,7 @@ tempfile.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+tako-notifier.workspace = true
 agent-client-protocol = { workspace = true, features = ["process"] }
 rusqlite.workspace = true
 serde-saphyr.workspace = true

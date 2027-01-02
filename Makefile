@@ -13,12 +13,14 @@ TYPING_LIMIT_MS ?= 16
 FILE_PATHS_LIMIT_MS ?= 16
 SPEED_LIMITS := START_LIMIT_MS=$(START_LIMIT_MS) TYPING_LIMIT_MS=$(TYPING_LIMIT_MS) FILE_PATHS_LIMIT_MS=$(FILE_PATHS_LIMIT_MS)
 ARGS ?=
+BOT_AGENT ?= claude-code
+BOT_MODEL ?=
 LANGUAGE_SERVERS := crates/integration/language-servers
 LANGUAGE_SERVER_TESTS := mac_language_servers mac_language_server_edits mac_language_server_calls mac_language_server_colors mac_language_server_hints mac_language_server_sandbox
 TERMINALS_IN_RELEASE := --config 'profile.release.package.takod.debug-assertions=true'
 APP_TESTS_WITH_TERMINALS := $(TERMINALS_IN_RELEASE) --config 'profile.release.package.tako-app.debug-assertions=true'
 
-.PHONY: fmt check check-md check-comments check-rust check-linux check-speed check-scroll check-terminal check-typing check-workflows check-site site site-build test-mac test-coding-exercise test-language-servers test-git-lfs test-mac-keys install-language-servers check-language-servers test-hosts test-hosts-write test-hosts-push test-loops test-opencode test-gemini test-antigravity test-copilot test-texts test-e2e previews run-takod run-app
+.PHONY: fmt check check-md check-comments check-rust check-linux check-speed check-scroll check-terminal check-typing check-workflows check-site site site-build test-mac test-coding-exercise test-language-servers test-git-lfs test-mac-keys install-language-servers check-language-servers test-hosts test-hosts-write test-hosts-push test-loops test-bots test-opencode test-gemini test-antigravity test-copilot test-texts test-e2e previews run-takod run-app notifier
 
 node_modules: package.json package-lock.json
 	npm ci --ignore-scripts
@@ -111,6 +113,9 @@ test-hosts-push:
 test-loops:
 	LOOPS="$(LOOPS)" cargo test --locked -p tako-integration --test real_loops -- --ignored --nocapture
 
+test-bots:
+	BOT_AGENT="$(BOT_AGENT)" BOT_MODEL="$(BOT_MODEL)" cargo test --locked -p tako-integration --test real_bots -- --ignored --nocapture
+
 test-opencode:
 	cargo test --locked -p tako-integration --test real_opencode -- --ignored --test-threads=1
 
@@ -140,6 +145,10 @@ run-takod:
 run-app:
 	cargo build --locked -p tako-app
 	@copy=$$(scripts/copy-build.sh $(DEVELOPMENT_FOLDER) tako-app) && exec "$$copy/tako-app" $(ARGS)
+
+notifier:
+	cargo build --locked -p tako-notifier
+	@scripts/copy-build.sh $(DEVELOPMENT_FOLDER) tako-notifier
 
 check-scroll:
 	cargo test --release --locked -p tako-app --bin tako-app scroll_speed -- --ignored --nocapture

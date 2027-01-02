@@ -12,6 +12,7 @@ pub const APP_IN_FRONT: &str = "app.in_front";
 pub const NOTIFICATION_LISTEN: &str = "notification.listen";
 pub const NOTIFICATION_POST: &str = "notification.post";
 pub const NOTIFICATION_CLEAR: &str = "notification.clear";
+pub const NOTIFICATION_CLICKED: &str = "notification.clicked";
 pub const NOTIFICATION_CAN_POST: &str = "notification.can_post";
 pub const SECRET_SET: &str = "secret.set";
 pub const SECRET_CHECK: &str = "secret.check";
@@ -291,7 +292,7 @@ pub fn is_about_your_folder(method: &str) -> bool {
 }
 
 pub fn is_only_for_the_notifier(method: &str) -> bool {
-    method == NOTIFICATION_LISTEN
+    matches!(method, NOTIFICATION_LISTEN | NOTIFICATION_CLICKED)
 }
 
 pub fn is_only_for_the_app(method: &str) -> bool {

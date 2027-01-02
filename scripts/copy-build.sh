@@ -9,6 +9,10 @@ readonly COPIES="$HOME/Library/Application Support/tako/development"
 readonly BUILD_FILE=build-folder
 readonly LEFTOVER_MINUTES=60
 readonly LOADS_A_LIBRARY_OF_ANOTHER_TEAM=tako-model
+readonly NOTIFIER=tako-notifier
+readonly NOTIFIER_APP="tako Notifier.app"
+SCRIPTS=$(cd "$(dirname "$0")" && pwd -P)
+readonly SCRIPTS
 
 remove_copies_of_deleted_builds() {
     for copy in "$COPIES"/*/; do
@@ -16,6 +20,13 @@ remove_copies_of_deleted_builds() {
             rm -rf "$copy"
         fi
     done
+}
+
+copy_the_notifier() {
+    "$SCRIPTS/notifier-app.sh" "$BUILD/$NOTIFIER" "$new" development
+    /usr/bin/codesign --force --sign - --options runtime "$new/$NOTIFIER_APP"
+    rm -rf "${COPY:?}/$NOTIFIER_APP"
+    mv "$new/$NOTIFIER_APP" "$COPY/$NOTIFIER_APP"
 }
 
 mkdir -p "$COPIES"
@@ -31,6 +42,10 @@ find "$COPY" -maxdepth 1 -name 'new.*' -mmin "+$LEFTOVER_MINUTES" -exec rm -rf {
 new=$(mktemp -d "$COPY/new.XXXXXX")
 trap 'rm -rf "$new"' EXIT
 for program in "$@"; do
+    if [ "$program" = "$NOTIFIER" ]; then
+        copy_the_notifier
+        continue
+    fi
     cp "$BUILD/$program" "$new/$program"
     protection=(--options runtime)
     if [ "$program" = "$LOADS_A_LIBRARY_OF_ANOTHER_TEAM" ]; then

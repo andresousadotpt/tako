@@ -127,6 +127,8 @@ In `settings.yaml`, `notify` holds one line per event: `bot_stuck`, `bot_done`, 
 - A bot's file can change where its own reports go. See [How a bot works](bots/README.md#how-a-bot-works).
 - **A failed or paused bot** counts as stuck: it waits for you.
 - **While tako is in front,** you get no macOS notification. The sidebar shows what needs you.
+- **An agent that asks for permission while tako is closed** always sends a notification. It has no setting, because the agent waits and nothing else can tell you.
+- **A click** opens tako on the bot, the schedule, or the session. A failed schedule also has **Ask an agent** under its notification. It opens a question about that run, and sends nothing until you press **Send**.
 - **Follow macOS Focus** (on): while Focus is on, notifications wait in Notification Center. When it's off, the ones that need you show anyway.
 - **Sound** (off).
 

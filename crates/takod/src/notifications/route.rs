@@ -39,6 +39,7 @@ impl<'a> Settings<'a> {
             News::ScheduleFailed => ("schedule_fails", Place::Notification),
             News::GuessWaits => ("guess_waits", Place::InTako),
             News::PracticeIsReady => ("practice_ready", Place::InTako),
+            News::AgentAsks => return Place::Notification,
         };
         match &self.0[key] {
             Value::String(place) if place == "notification" => Place::Notification,
@@ -115,7 +116,9 @@ mod tests {
     fn what_waits_for_you_notifies_you_when_you_set_nothing() {
         let guess = Event::guess_waits(&SessionId("1".to_string()), "Fix the bug".to_string());
         let practice = Event::practice_is_ready(3);
+        let asks = Event::agent_asks(&SessionId("1".to_string()), "Codex", &json!({}));
         for (event, notifies) in [
+            (asks, true),
             (stuck("Which one?"), true),
             (done(None), true),
             (guess, false),

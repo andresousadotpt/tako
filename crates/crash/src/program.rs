@@ -3,6 +3,7 @@ pub enum Program {
     Takod,
     App,
     Cli,
+    Notifier,
 }
 
 impl Program {
@@ -11,6 +12,7 @@ impl Program {
             Program::Takod => "takod",
             Program::App => "app",
             Program::Cli => "CLI",
+            Program::Notifier => "notifier",
         }
     }
 }

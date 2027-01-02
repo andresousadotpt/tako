@@ -1,7 +1,9 @@
+use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
 
 use tako_protocol::Outcome;
+use tako_protocol::home::socket_path;
 use tako_protocol::method;
 use tako_protocol::notifier::{
     CanPost, NotificationClearParams, NotificationPostParams, NotificationPostResult,
@@ -33,6 +35,7 @@ pub fn start(daemon: &Arc<Daemon>) {
     let courier = Courier {
         daemon: Arc::clone(daemon),
         rests_until: Instant::now(),
+        may_try_again: true,
     };
     tokio::spawn(courier.run());
 }
@@ -40,6 +43,7 @@ pub fn start(daemon: &Arc<Daemon>) {
 struct Courier {
     daemon: Arc<Daemon>,
     rests_until: Instant,
+    may_try_again: bool,
 }
 
 enum Step {
@@ -100,8 +104,13 @@ impl Courier {
         };
         self.send_clears();
         let Some(answer) = self.ask(notifier, post).await else {
-            return self.rest("the notifier ended before it answered");
+            return if mem::take(&mut self.may_try_again) {
+                Step::Next
+            } else {
+                self.rest("the notifier ended before it answered")
+            };
         };
+        self.may_try_again = true;
         let notifications = self.daemon.notifications();
         notifications.set_can_post(if answer.allowed {
             CanPost::Yes
@@ -115,7 +124,8 @@ impl Courier {
     async fn open_the_notifier(&mut self) -> Step {
         sleep_until(self.rests_until).await;
         let notifier = Arc::clone(&self.daemon.config().notifier);
-        let opened = spawn_blocking(move || notifier.open()).await;
+        let takod = socket_path(&self.daemon.config().home);
+        let opened = spawn_blocking(move || notifier.open(&takod)).await;
         if let Err(error) = opened.map_err(std::io::Error::other).flatten() {
             return self.rest(&error.to_string());
         }

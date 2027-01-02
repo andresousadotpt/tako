@@ -19,7 +19,7 @@ use tako_app::terminal::TerminalKey;
 use tako_platform::launch_agent;
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource};
 use tako_protocol::note::NoteId;
-use tako_protocol::notifier::About;
+use tako_protocol::notifier::{About, AppShowParams};
 use tako_protocol::storage::RepoId;
 use tako_protocol::trust::TrustPlace;
 use tako_protocol::types::SessionId;
@@ -500,8 +500,8 @@ impl Workspace {
         &self.new_session_view
     }
 
-    pub fn show(&mut self, about: About, cx: &mut Context<Workspace>) {
-        match about {
+    pub fn show(&mut self, what: AppShowParams, cx: &mut Context<Workspace>) {
+        match what.about {
             About::Session(session) => self.select(Selection::Session(session), cx),
             About::Bot(bot) => {
                 self.select(Selection::Page(Page::Bots), cx);
@@ -510,7 +510,7 @@ impl Workspace {
             About::Schedule(schedule) => {
                 self.select(Selection::Page(Page::Schedules), cx);
                 let page = &self.schedules_page;
-                page.update(cx, |page, cx| page.show(schedule, cx));
+                page.update(cx, |page, cx| page.show(schedule, what.button, cx));
             }
             About::Practice => self.select(Selection::Page(Page::Practice), cx),
         }

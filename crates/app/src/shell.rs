@@ -9,7 +9,7 @@ use gpui::{
 };
 use gpui_kit_assets::IconName;
 use tako_platform::quit_event;
-use tako_protocol::notifier::About;
+use tako_protocol::notifier::AppShowParams;
 
 use crate::actions::{CloseWindow, InstallCli, Quit, StopAllAndQuit};
 use crate::connection::{Connection, ConnectionEvent};
@@ -408,7 +408,7 @@ pub fn window_options(cx: &App) -> WindowOptions {
 
 fn on_connection_event(event: ConnectionEvent, cx: &mut App) {
     match event {
-        ConnectionEvent::Show { request, about } => show(request, about, cx),
+        ConnectionEvent::Show { request, what } => show(request, what, cx),
         ConnectionEvent::AskToRestart => main_window(cx).detach(),
         ConnectionEvent::AgentChanged(_)
         | ConnectionEvent::AgentsListed(_)
@@ -428,13 +428,13 @@ fn on_connection_event(event: ConnectionEvent, cx: &mut App) {
     }
 }
 
-fn show(request: u64, about: About, cx: &mut App) {
+fn show(request: u64, what: AppShowParams, cx: &mut App) {
     let window = main_window(cx);
     cx.spawn(async move |cx| {
         let Some(window) = window.await else {
             return;
         };
-        let shown = window.update(cx, |workspace, _, cx| workspace.show(about, cx));
+        let shown = window.update(cx, |workspace, _, cx| workspace.show(what, cx));
         activate(window, cx);
         if shown.is_ok() {
             cx.update(|cx| {

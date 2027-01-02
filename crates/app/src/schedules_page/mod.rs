@@ -17,6 +17,7 @@ use gpui::{App, Context, Entity, EventEmitter, Subscription, Task};
 use jiff::ZonedDateTime;
 use tako_protocol::CallError;
 use tako_protocol::ask::ErrorSource;
+use tako_protocol::notifier::NotificationButton;
 use tako_protocol::schedule::{
     RunId, Schedule, ScheduleId, ScheduleList, ScheduleRunParams, ScheduleSetOnParams,
 };
@@ -107,9 +108,16 @@ impl SchedulesPage {
         cx.notify();
     }
 
-    pub fn show(&mut self, schedule: ScheduleId, cx: &mut Context<SchedulesPage>) {
+    pub fn show(
+        &mut self,
+        schedule: ScheduleId,
+        button: Option<NotificationButton>,
+        cx: &mut Context<SchedulesPage>,
+    ) {
         self.close_the_row(cx);
-        self.opened = Some(Opened::new(schedule, Vec::new()));
+        let mut opened = Opened::new(schedule, Vec::new());
+        opened.button = button;
+        self.opened = Some(opened);
         if self.is_connected(cx) {
             self.read(cx);
         }

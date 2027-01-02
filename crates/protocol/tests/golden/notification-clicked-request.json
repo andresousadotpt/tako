@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"notification.clicked","params":{"button":"ask_an_agent","key":"{\"schedule\":{\"repo\":\"github.com/acme/api\",\"name\":\"nightly-backup\"}}"}}

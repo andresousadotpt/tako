@@ -1,14 +1,13 @@
 use std::collections::VecDeque;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 use tako_platform::only_holder;
-use tako_protocol::home;
 use tako_protocol::notifier::{
     NotificationClearParams, NotificationKey, NotificationPostParams, NotificationPostResult,
 };
@@ -32,7 +31,6 @@ pub enum Does {
 
 #[derive(Debug)]
 pub struct FakeNotifier {
-    socket: OnceLock<PathBuf>,
     does: Mutex<VecDeque<Does>>,
     opened: AtomicUsize,
     posted: Mutex<Vec<NotificationPostParams>>,
@@ -47,10 +45,10 @@ impl OpenNotifier for Opens {
         true
     }
 
-    fn open(&self) -> io::Result<()> {
+    fn open(&self, takod: &Path) -> io::Result<()> {
         self.0.opened.fetch_add(1, Ordering::Relaxed);
-        let notifier = Arc::clone(&self.0);
-        thread::spawn(move || notifier.run());
+        let (notifier, takod) = (Arc::clone(&self.0), takod.to_path_buf());
+        thread::spawn(move || notifier.run(&takod));
         Ok(())
     }
 }
@@ -58,7 +56,6 @@ impl OpenNotifier for Opens {
 impl FakeNotifier {
     pub fn that(does: &[Does]) -> Arc<FakeNotifier> {
         Arc::new(FakeNotifier {
-            socket: OnceLock::new(),
             does: Mutex::new(does.iter().copied().collect()),
             opened: AtomicUsize::new(0),
             posted: Mutex::default(),
@@ -67,7 +64,6 @@ impl FakeNotifier {
     }
 
     pub fn put_in(self: &Arc<FakeNotifier>, config: &mut Config) {
-        self.socket.get_or_init(|| home::socket_path(&config.home));
         config.notifier = Arc::new(Opens(Arc::clone(self)));
         config.notifier_rule = AppRule::ThisProcess;
         config.notifier_times = NotifierTimes {
@@ -77,9 +73,8 @@ impl FakeNotifier {
     }
 
     pub fn starts_by_itself(self: &Arc<FakeNotifier>, socket: PathBuf) {
-        self.socket.get_or_init(|| socket);
         let notifier = Arc::clone(self);
-        thread::spawn(move || notifier.run());
+        thread::spawn(move || notifier.run(&socket));
     }
 
     pub fn times_opened(&self) -> usize {
@@ -102,11 +97,7 @@ impl FakeNotifier {
         assert!(posted.is_empty(), "{posted:?}");
     }
 
-    fn run(&self) {
-        let socket = self
-            .socket
-            .get()
-            .expect("put the notifier in a config first");
+    fn run(&self, socket: &Path) {
         let Ok(client) = only_holder::connect(socket) else {
             return;
         };

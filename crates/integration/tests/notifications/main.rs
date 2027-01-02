@@ -1,5 +1,8 @@
 #![cfg(debug_assertions)]
 
+mod notifier;
+mod permission;
+
 use std::fs;
 use std::sync::Arc;
 use std::thread;
@@ -160,13 +163,21 @@ fn takod_stops_asking_after_macos_says_no() {
 }
 
 #[test]
-fn a_notification_waits_for_the_next_one_when_the_notifier_crashes() {
+fn takod_opens_the_notifier_again_when_it_crashes() {
     let setup = start("", &[Does::Crashes, Does::Posts]);
+    setup.fail();
+    assert_eq!(setup.notifier.next().title, "backup failed");
+    assert_eq!(setup.notifier.times_opened(), 2);
+}
+
+#[test]
+fn a_notification_waits_for_the_next_one_when_the_notifier_crashes_twice() {
+    let setup = start("", &[Does::Crashes, Does::Crashes, Does::Posts]);
     setup.fail();
     setup.notifier.stays_quiet();
     setup.fail();
     assert_eq!(setup.notifier.next().title, "backup failed");
-    assert_eq!(setup.notifier.times_opened(), 2);
+    assert_eq!(setup.notifier.times_opened(), 3);
 }
 
 #[test]

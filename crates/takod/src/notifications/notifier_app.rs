@@ -1,16 +1,17 @@
 use std::fmt::Debug;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const OPEN: &str = "/usr/bin/open";
-const WITHOUT_SHOWING_IT: [&str; 2] = ["-g", "-j"];
+const IN_THE_BACKGROUND: [&str; 3] = ["-n", "-g", "-j"];
+const WITH: &str = "--args";
 const BUNDLE: &str = "tako Notifier.app";
 const IN_THE_APP: &str = "../Helpers";
 
 pub trait OpenNotifier: Debug + Send + Sync {
     fn is_there(&self) -> bool;
-    fn open(&self) -> io::Result<()>;
+    fn open(&self, takod: &Path) -> io::Result<()>;
 }
 
 #[derive(Debug)]
@@ -38,11 +39,13 @@ impl OpenNotifier for NotifierApp {
         self.bundle().is_some()
     }
 
-    fn open(&self) -> io::Result<()> {
+    fn open(&self, takod: &Path) -> io::Result<()> {
         let bundle = self.bundle().ok_or(io::ErrorKind::NotFound)?;
         let opened = Command::new(OPEN)
-            .args(WITHOUT_SHOWING_IT)
+            .args(IN_THE_BACKGROUND)
             .arg(bundle)
+            .arg(WITH)
+            .arg(takod)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

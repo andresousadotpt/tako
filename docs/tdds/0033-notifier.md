@@ -42,16 +42,16 @@ takod: route by notify ──► outbox ── notification.post ──► tako 
 
 `takod` makes a **notification** when one of these happens. The key is what makes two of them the same thing.
 
-| Event                                | `notify` key     | Title and text                                                 | Key              |
-| ------------------------------------ | ---------------- | -------------------------------------------------------------- | ---------------- |
-| A bot is stuck                       | `bot_stuck`      | "fix-ci is stuck", and its question or why it stopped          | The bot          |
-| A bot fails, or tako pauses it       | `bot_stuck`      | "fix-ci failed" or "fix-ci is paused", and why                 | The bot          |
-| A bot is done                        | `bot_done`       | "fix-ci is done", and the first line of its report             | The bot          |
-| A schedule fails                     | `schedule_fails` | "stale-branches failed", and its exit code or why              | The schedule     |
-| Arms finish and your guess waits     | `guess_waits`    | The session's title, and "Your guess waits"                    | The session      |
-| Practice items are ready             | `practice_ready` | "3 practice items are ready". Only when it goes up from 0      | Practice         |
-| An agent asks for permission         | None             | "Claude Code asks to run npm test". Only with no app connected | The permission   |
-| An MCP server needs a sign-in (#127) | None             | "Codex needs you to sign in to linear". Only with no app       | Agent and server |
+| Event                                | `notify` key     | Title and text                                                                   | Key              |
+| ------------------------------------ | ---------------- | -------------------------------------------------------------------------------- | ---------------- |
+| A bot is stuck                       | `bot_stuck`      | "fix-ci is stuck", and its question or why it stopped                            | The bot          |
+| A bot fails, or tako pauses it       | `bot_stuck`      | "fix-ci failed" or "fix-ci is paused", and why                                   | The bot          |
+| A bot is done                        | `bot_done`       | "fix-ci is done", and the first line of its report                               | The bot          |
+| A schedule fails                     | `schedule_fails` | "stale-branches failed", and its exit code or why                                | The schedule     |
+| Arms finish and your guess waits     | `guess_waits`    | The session's title, and "Your guess waits"                                      | The session      |
+| Practice items are ready             | `practice_ready` | "3 practice items are ready". Only when it goes up from 0                        | Practice         |
+| An agent asks for permission         | None             | "Claude Code asks to run a command", and the command. Only with no app connected | The session      |
+| An MCP server needs a sign-in (#127) | None             | "Codex needs you to sign in to linear". Only with no app                         | Agent and server |
 
 - **A bot's `reports`** wins over `bot_done`. What needs you always follows `bot_stuck`, as [ADR 0018](../adrs/0018-bot-files.md#bot-file) says.
 - **The last two** have no setting: an agent waits, and nothing else can tell you.
@@ -64,12 +64,14 @@ takod: route by notify ──► outbox ── notification.post ──► tako 
 
 **`tako Notifier.app`** is an agent app (`LSUIElement`): it has no Dock icon, no menu, and no window. Its bundle name is "tako" and its icon is tako's, so macOS shows it as tako. Its program is a new crate, `tako-notifier`, with `objc2-user-notifications`.
 
-1. `takod` has a notification to post and no notifier connected. It runs `/usr/bin/open -g -j` on the notifier's bundle, which starts it in the background. macOS must start it, because a program that `takod` starts itself isn't an app to the notification center.
+1. `takod` has a notification to post and no notifier connected. It runs `/usr/bin/open -n -g -j` on the notifier's bundle, with the path of its socket, which starts it in the background. macOS must start it, because a program that `takod` starts itself isn't an app to the notification center. Without `-n`, macOS drops the path when a click has just started the notifier.
 2. The notifier sets its delegate, connects to `takod.sock`, says hello as the client `notifier`, and sends `notification.listen`.
 3. `takod` sends each notification from its outbox. The notifier posts it, and answers with what macOS said.
 4. With nothing to do for 30 seconds, it quits. So it uses no memory while nothing happens.
 
 **Permission.** The notifier asks macOS the first time it posts, with the notification waiting. When you said no, `takod` keeps the answer, stops opening the notifier until tako starts again, and the notification stays in tako.
+
+**A development build.** `make notifier` builds the bundle into [the private copy](0016-terminal.md#the-private-copy), next to `takod`. Its bundle ID ends in `.development` and its name is "tako (development)", so macOS keeps its permission apart from the real one. Without `make notifier`, `make run-takod` has no notifier, and notifications stay in tako.
 
 **Only the real notifier.** `takod` checks its signature, its team, and its bundle ID with the check it has for the app ([TDD 0016](0016-terminal.md#the-app-check)). Another program can't take your notifications or say that you clicked one.
 
@@ -82,7 +84,7 @@ When a thing no longer needs you, like a question you answered in tako, `takod` 
 ### A click
 
 1. macOS starts the notifier when it isn't running, and hands it the click. The notification carries its key and the path of the socket.
-2. The notifier sends `notification.clicked` to `takod`, and opens tako.
+2. The notifier sends `notification.clicked` to `takod`, and opens tako. Then it listens to that `takod` for 30 seconds, like after each notification.
 3. `takod` sends `app.show` to the app with the place to open. With no app connected yet, it keeps the newest place and sends it when the app says hello. That's how `tako ~/repos/api` works today.
 4. When the thing is gone, tako opens its page. When `takod` doesn't run, the click only opens tako.
 
@@ -113,18 +115,18 @@ When a thing no longer needs you, like a question you answered in tako, `takod` 
 | `notification.clear`    | `takod`      | Keys to take off the screen                                                       |
 | `notification.clicked`  | The notifier | Key, and if it was the button                                                     |
 | `app.in_front`          | The app      | If its window is active                                                           |
-| `app.show`              | `takod`      | The place to open                                                                 |
+| `app.show`              | `takod`      | The place to open, and if you pressed the button                                  |
 | `notification.can_post` | The app      | If macOS lets tako post: `yes`, `no`, `not_asked`, or `no_notifier`. #14 shows it |
 
 ### Errors
 
-| What fails                                | What happens                                                                                                    |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| There is no notifier, like in `cargo run` | One line in the log. Everything stays in tako                                                                   |
-| The notifier doesn't connect in 10 s      | `takod` tries again with the next notification. The notification stays in the outbox                            |
-| System Integrity Protection is off        | The app check refuses the notifier, like the app. Everything stays in tako                                      |
-| macOS says no                             | The notification stays in tako. `notification.can_post` says so                                                 |
-| The notifier crashes                      | The notification stays in the outbox. `takod` opens the notifier again with the next one, at most once a minute |
+| What fails                                | What happens                                                                                                            |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| There is no notifier, like in `cargo run` | One line in the log. Everything stays in tako                                                                           |
+| The notifier doesn't connect in 10 s      | `takod` tries again with the next notification. The notification stays in the outbox                                    |
+| System Integrity Protection is off        | The app check refuses the notifier, like the app. Everything stays in tako                                              |
+| macOS says no                             | The notification stays in tako. `notification.can_post` says so                                                         |
+| The notifier ends before it answers       | `takod` opens it again at once. The second time in a row, the notification waits for the next one, for a minute or more |
 
 ## Options
 
@@ -143,7 +145,8 @@ When a thing no longer needs you, like a question you answered in tako, `takod` 
 - **Security and privacy:** `takod` takes secrets out of each text. macOS's own setting hides the text on a locked screen. Nothing leaves your Mac.
 - **Tests:**
     - **Unit:** the route of each event, a bot's `reports`, what makes no notification, one notification per key, the text's limits, and the outbox's limit.
-    - **End to end:** a fake notifier connects to `takod`. A stuck bot posts with no app connected, its answer clears it, and a click opens the bot in the app. A failed schedule, and a permission with no app.
+    - **The bundle:** its IDs, name, version, program, and icon. And what the program hands to macOS for each notification, and reads back from a click.
+    - **End to end:** a fake notifier connects to `takod`, and the real notifier's own code with a fake notification center. A stuck bot posts with no app connected, its answer clears it, and a click opens the bot in the app. A failed schedule, and a permission with no app.
     - **UI:** `app.show` opens each place, also one that's gone.
     - **Release check:** the real notifier, a click with tako closed, and a Focus. Only a signed build can show these, as [ADR 0008](../adrs/0008-release.md#release-checks) says.
 
@@ -151,9 +154,10 @@ When a thing no longer needs you, like a question you answered in tako, `takod` 
 
 1. **Notifications in `takod`:** the events, the route, the outbox, and the fake notifier in the tests. Done.
 2. **`app.show` and `app.in_front`,** with a page for each place. Done.
-3. **The notifier:** the crate, its bundle, the permission, and `make notifier` for a development build. Trying it on a Mac posts a real notification, so it needs @andresousadotpt's yes.
-4. **The click,** the button, and clearing.
-5. **Permissions and sign-ins** with no app connected (#127).
+3. **The notifier:** the crate, its bundle, the permission, and `make notifier` for a development build. Done. Trying it on a Mac posts a real notification, so it needs @andresousadotpt's yes.
+4. **The click,** the button, and clearing. Done.
+5. **Permissions** with no app connected. Done.
+6. **Sign-ins** with no app connected ([#127](https://github.com/andresousadotpt/tako/issues/127)). A click must open the **Sign in** button on the server's row, and that row comes with Settings › MCP servers ([#13](https://github.com/andresousadotpt/tako/issues/13)). So this step waits for it.
 
 ## Open
 

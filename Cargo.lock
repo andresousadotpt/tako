@@ -7562,6 +7562,7 @@ dependencies = [
  "sha2",
  "tako",
  "tako-crash",
+ "tako-notifier",
  "tako-platform",
  "tako-protocol",
  "tako-redact",
@@ -7583,6 +7584,24 @@ dependencies = [
  "tako-build-archive",
  "tako-protocol",
  "tokenizers",
+]
+
+[[package]]
+name = "tako-notifier"
+version = "0.1.0"
+dependencies = [
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "objc2-user-notifications",
+ "serde_json",
+ "tako-crash",
+ "tako-platform",
+ "tako-protocol",
+ "tako-trace",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]

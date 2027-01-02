@@ -99,7 +99,7 @@ use crate::trust::reports::TrustReports;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConnectionEvent {
-    Show { request: u64, about: About },
+    Show { request: u64, what: AppShowParams },
     AskToRestart,
     AgentChanged(Box<Agent>),
     AgentsListed(Vec<Agent>),
@@ -1286,11 +1286,14 @@ impl Connection {
             return;
         }
         let request_id = request.id;
-        match read_params::<AppShowParams>(request.params).map(|params| params.about) {
-            Some(About::Session(session)) => self.show_session(request_id, session, cx),
-            Some(about) => cx.emit(ConnectionEvent::Show {
+        match read_params::<AppShowParams>(request.params) {
+            Some(AppShowParams {
+                about: About::Session(session),
+                ..
+            }) => self.show_session(request_id, session, cx),
+            Some(what) => cx.emit(ConnectionEvent::Show {
                 request: request_id,
-                about,
+                what,
             }),
             None => {
                 let refusal = RpcError::invalid_params("about");
@@ -1305,8 +1308,8 @@ impl Connection {
             refresh.await;
             this.update(cx, |connection, cx| {
                 if connection.session(&session).is_some() {
-                    let about = About::Session(session);
-                    cx.emit(ConnectionEvent::Show { request, about });
+                    let what = About::Session(session).into();
+                    cx.emit(ConnectionEvent::Show { request, what });
                 } else {
                     let refusal = RpcError::not_found("session", &session.0);
                     connection.respond(request, Outcome::Failure(refusal), cx);
