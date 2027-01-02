@@ -93,7 +93,7 @@ objc2-user-notifications = { version = "0.3.2", default-features = false, featur
 png = "0.18.1"
 portable-pty = "0.9.0"
 raw-window-handle = "0.6.2"
-tray-icon = { version = "0.28.0", default-features = false }
+tray-icon = { version = "0.29.0", default-features = false }
 global-hotkey = "0.11.0"
 rmcp = { version = "=3.17.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
 hyper = { version = "1.13.1", features = ["http1", "server"] }
