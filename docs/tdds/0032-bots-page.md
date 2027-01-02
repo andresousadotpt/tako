@@ -1,6 +1,6 @@
 # 0032 Bots page
 
-**Status:** Review · 2027-01-01
+**Status:** Accepted · 2027-01-01
 
 ## Context
 
@@ -172,9 +172,13 @@ Only the app can send the last seven. So no arm or bot can give a bot more right
 
 ## Open
 
-1. **Are screens 274, 275, and 276 right?**
-2. **Does Delete also remove the bot's memory?** The plan says yes, and the card says so before you click. The other way is to keep the folder in `~/.tako/memory/` for a new bot with the same name.
-3. **Is a bot that you make in a repo on from the start?** The plan says yes, like a schedule.
+Nothing.
+
+What @andresousadotpt decided on 2027-01-02:
+
+- **Screens [274](../../design/previews/delegate-to-a-bot/274-bots-list-and-chat.png), [275](../../design/previews/delegate-to-a-bot/275-bots-runs-and-memory.png), and [276](../../design/previews/delegate-to-a-bot/276-bots-new-and-settings.png)** show how the page looks.
+- **Delete also removes the bot's memory.** The card says so before you click.
+- **A bot that you make in a repo is on from the start,** like a schedule.
 
 ## Sources
 

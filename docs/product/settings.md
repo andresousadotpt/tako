@@ -123,7 +123,9 @@ Each event goes to a macOS notification, stays in tako, or is off.
 | Practice items are ready         | In tako only |
 
 - A bot's file can change where its own reports go. See [How a bot works](bots/README.md#how-a-bot-works).
-- **Follow macOS Focus** (on): while Focus is on, notifications wait in tako.
+- **A failed or paused bot** counts as stuck: it waits for you.
+- **While tako is in front,** you get no macOS notification. The sidebar shows what needs you.
+- **Follow macOS Focus** (on): while Focus is on, notifications wait in Notification Center. When it's off, the ones that need you show anyway.
 - **Sound** (off).
 
 ## Dictation

@@ -32,7 +32,7 @@ Split tako into three programs:
 - **Quit:** Cmd+Q closes only the app, the client. Arms, bots, and schedules keep running in `takod`. It asks only when the editor has unsaved text, because the app holds that text ([TDD 0012](../tdds/0012-editor.md)). Cmd+W closes the open file in the editor first, and the window only when no file is open.
 - **Menu bar item:** the app owns it, so it goes away when you quit. Its menu has **Stop all and quit**: it stops every arm and bot, then `takod`, then the app.
 - **Stop a session:** this stops all its arms. Each arm runs in its own process group. tako asks the agent to stop, then sends SIGINT, then SIGTERM, then SIGKILL.
-- **Notifications:** `tako Notifier.app`, a small helper app inside `tako.app`, posts them all, open or closed. `takod` opens it through LaunchServices, the macOS service that opens apps, and sends it each notification over the socket. Click one to open the app.
+- **Notifications:** `tako Notifier.app`, a small helper app inside `tako.app`, posts them all, except while tako is in front ([TDD 0033](../tdds/0033-notifier.md)). `takod` opens it through LaunchServices, the macOS service that opens apps, and sends it each notification over the socket. Click one to open the app.
 - **Notifier release check.** Only a signed build shows whether the notifier works, so it's a [release check](0008-release.md#release-checks), not a CI test.
 
 ### Terminal shells
@@ -96,6 +96,7 @@ tako ~/repos/api   # CLI sends session.open to takod; takod tells the app to sho
 
 - **2026-12-21:** @andresousadotpt decided that `takod` keeps each terminal's state and sends it as a snapshot, not as raw output: raw output shows the wrong screen in a full-screen program and after a resize. Only the app may use a terminal. See [Terminal shells](#terminal-shells) and [TDD 0016](../tdds/0016-terminal.md#two-ways-to-replay).
 - **2027-01-01:** @andresousadotpt decided that `hyper` serves the webhooks, not `axum`. `takod` has `hyper` already, and it's one route. See [TDD 0030](../tdds/0030-bots.md#triggers).
+- **2027-01-02:** @andresousadotpt decided that a notification stays in tako while tako is in front. See [TDD 0033](../tdds/0033-notifier.md).
 
 ## Sources
 

@@ -1,6 +1,6 @@
 # 0033 The notifier
 
-**Status:** Review · 2027-01-02
+**Status:** Accepted · 2027-01-02
 
 ## Context
 
@@ -154,9 +154,13 @@ When a thing no longer needs you, like a question you answered in tako, `takod` 
 
 ## Open
 
-1. **Does a notification stay in tako while tako is in front?** The plan says yes. Today's docs say that the notifier posts "open or closed".
-2. **Do a failed and a paused bot follow "A bot is stuck"?** The plan says yes, since both wait for you. The other way is two more rows in Settings.
-3. **Does `focus: false` let only what needs you through a Focus?** The plan says yes.
+Nothing.
+
+What @andresousadotpt decided on 2027-01-02:
+
+- **A notification stays in tako while tako is in front.** The sidebar shows it where you look.
+- **A failed or paused bot notifies you like a stuck one,** since all three wait for you.
+- **With `focus: false`, only what needs you gets through a Focus.**
 
 ## Sources
 
