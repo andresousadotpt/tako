@@ -154,12 +154,14 @@ impl BotsPage {
                     .child(labels::failed(&bot.id)),
             )
             .child(why);
+        let (ask, error) = self.ask_about_the_run(bot, run, cx);
+        let text = text.children(error);
         div()
             .debug_selector(|| "bot-failed".to_string())
             .flex()
             .flex_col()
             .gap(px(10.))
-            .child(error_box_with_buttons_at_the_left(text, Vec::new(), cx))
+            .child(error_box_with_buttons_at_the_left(text, vec![ask], cx))
             .children(problems(run, cx))
             .children(self.blocked_box(run, cx))
     }

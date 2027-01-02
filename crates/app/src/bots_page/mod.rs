@@ -3,6 +3,7 @@ mod goal;
 pub mod labels;
 mod line;
 mod list;
+mod memory;
 mod menu;
 mod runs;
 #[cfg(test)]
@@ -22,6 +23,7 @@ use tako_protocol::bot::{Bot, BotId, BotList, BotRunState, SandboxCheck};
 use tako_protocol::storage::RepoId;
 
 use self::chat::Chat;
+use self::memory::Memory;
 use self::menu::BotMenu;
 use self::runs::Runs;
 use self::tabs::BotTab;
@@ -59,6 +61,8 @@ pub struct BotsPage {
     tab: BotTab,
     chat: Chat,
     runs: Runs,
+    memory: Memory,
+    reviews_memory: bool,
     is_open: bool,
     reading: Task<()>,
     checking_the_sandbox: Task<()>,
@@ -103,6 +107,8 @@ impl BotsPage {
             tab: BotTab::Chat,
             chat: Chat::new(window, cx),
             runs: Runs::default(),
+            memory: Memory::default(),
+            reviews_memory: false,
             is_open: false,
             reading: Task::ready(()),
             checking_the_sandbox: Task::ready(()),
@@ -132,6 +138,8 @@ impl BotsPage {
         self.trouble = None;
         self.ask_error = None;
         self.menu = None;
+        self.reviews_memory = false;
+        self.memory.close();
         self.ticking = Task::ready(());
     }
 
@@ -201,6 +209,7 @@ impl BotsPage {
                 self.keep_one_selected();
                 self.follow_the_run(cx);
                 self.read_the_runs(cx);
+                self.read_memory(cx);
                 self.tick_while_one_works(cx);
             }
             Err(CallError::Closed) => {}
@@ -232,6 +241,7 @@ impl BotsPage {
         self.narrow = InANarrowWindow::TheBot;
         self.tab = BotTab::Chat;
         self.chat.older = None;
+        self.memory.close();
         self.follow_the_run(cx);
         cx.notify();
     }
@@ -341,6 +351,10 @@ impl BotsPage {
                 }
                 "open the menu" => self.open_menu(menu::WhichMenu::More, window, cx),
                 "show the runs" => self.show_tab(BotTab::Runs, cx),
+                "show the memory" => self.show_tab(BotTab::Memory, cx),
+                "review the facts" => self.open_the_review(cx),
+                "write your words" => self.write_about_the_first(window, cx),
+                "open a fact" => self.open_the_third_fact(window, cx),
                 "open an old run" => {
                     let oldest = self.runs.newest_first.last();
                     let oldest = oldest.expect("it has no runs").run.clone();

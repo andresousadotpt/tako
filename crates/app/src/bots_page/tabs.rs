@@ -1,6 +1,6 @@
 use gpui::{
-    Anchor, AnyElement, Context, Div, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div,
+    Anchor, AnyElement, App, Context, Div, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, px,
 };
 use tako_protocol::bot::{Bot, BotContent};
 
@@ -16,15 +16,17 @@ use crate::theme::{TakoTheme, hsla};
 pub(super) enum BotTab {
     Chat,
     Runs,
+    Memory,
 }
 
 impl BotTab {
-    pub const ALL: [BotTab; 2] = [BotTab::Chat, BotTab::Runs];
+    pub const ALL: [BotTab; 3] = [BotTab::Chat, BotTab::Runs, BotTab::Memory];
 
     pub fn id(self) -> &'static str {
         match self {
             BotTab::Chat => "tab-chat",
             BotTab::Runs => "tab-runs",
+            BotTab::Memory => "tab-memory",
         }
     }
 
@@ -32,6 +34,7 @@ impl BotTab {
         match self {
             BotTab::Chat => labels::CHAT,
             BotTab::Runs => labels::RUNS,
+            BotTab::Memory => labels::MEMORY,
         }
     }
 }
@@ -40,8 +43,11 @@ impl BotsPage {
     pub(super) fn show_tab(&mut self, tab: BotTab, cx: &mut Context<BotsPage>) {
         self.tab = tab;
         self.menu = None;
-        if tab == BotTab::Runs {
-            self.read_the_runs(cx);
+        self.memory.close();
+        match tab {
+            BotTab::Chat => {}
+            BotTab::Runs => self.read_the_runs(cx),
+            BotTab::Memory => self.read_memory(cx),
         }
         cx.notify();
     }
@@ -58,8 +64,11 @@ impl BotsPage {
         if narrow {
             return Some(self.tabs_menu(cx).into_any_element());
         }
+        let waits = self.memory.waiting_for(&bot.id) > 0;
         let each = BotTab::ALL.map(|tab| {
+            let dot = (tab == BotTab::Memory && waits).then(|| waits_dot(cx));
             segment(tab.id(), tab.label(), self.tab == tab, cx)
+                .children(dot)
                 .on_click(cx.listener(move |page, _, _, cx| page.show_tab(tab, cx)))
         });
         Some(segments(each, cx).into_any_element())
@@ -89,4 +98,15 @@ impl BotsPage {
             .child(opens_a_menu(button, menu.is_some(), open, close))
             .children(menu.map(|menu| under_the_control(menu, Anchor::TopRight)))
     }
+}
+
+fn waits_dot(cx: &App) -> Div {
+    div()
+        .debug_selector(|| "facts-wait-in-memory".to_string())
+        .flex_none()
+        .mb(px(10.))
+        .ml(px(2.))
+        .size(px(6.))
+        .rounded_full()
+        .bg(hsla(cx.palette().soon))
 }

@@ -74,7 +74,9 @@ The sidebar says "1 stuck" in amber while a bot waits for you. Nothing else is c
 - **Runs** has the last 7, and **Show all** lists the rest. The newest one is open. It shows its report, how many commits and files it left, and its PR. Another one opens with a click. **Open the chat** shows it in the Chat tab.
 - **Memory** has what waits for you first, then what the bot knows, then the history. An orange dot on the tab says that something waits.
 - **Edit** on a waiting fact keeps it with your words. You can also change or forget a fact that the bot knows. It's then from you, so it waits for nobody.
-- **Memory to review** is screen 15: what waits, for all bots. The line "3 facts wait for you" above the list opens it.
+- **Memory to review** is screen 15: what waits, for all bots. The line "3 facts wait for you" above the list opens it. Every fact there has the same card, with its whole text, also when it's the last one. **‹ Bots** goes back.
+- **A bot that wants to forget a fact** asks with **Forget it** and **Keep it**, so "Keep" never removes something.
+- **Ask an agent** is next to each bot whose newest run failed, on that page and in its chat. It sends what the chat shows, and the bot's file when tako no longer has the arm.
 
 ### New bot
 
@@ -167,7 +169,7 @@ Only the app can send the last seven. So no arm or bot can give a bot more right
 3. **The list and the goal card,** with **Start now**, **Stop**, **Turn on** (#128), and what goes wrong. Done.
 4. **The chat.** The rows, the cards at the end of a run, and your messages. Done, except for **Show the changes** (see [Open](#open)).
 5. **Runs.** Done, except for **Show the changes**.
-6. **Memory,** and **Memory to review** (#65).
+6. **Memory,** and **Memory to review** (#65). Done.
 7. **New bot,** the webhook's steps, and the page with no bots.
 8. **Settings,** faces, and delete.
 9. **The side-by-side check** against the six screens, in light and dark, with `make previews`.

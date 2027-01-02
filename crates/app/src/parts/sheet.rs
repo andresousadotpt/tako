@@ -5,7 +5,7 @@ use gpui::{
     App, AppContext, Bounds, Context, Div, IntoElement, ParentElement, Render, ScrollHandle,
     SharedString, Styled, Window, WindowBounds, WindowOptions, div, px, size,
 };
-use gpui_component::input::InputState;
+use gpui_component::input::{InputState, TextareaState};
 use tako_protocol::bot::{BotId, Face};
 use tako_protocol::language_server::Severity;
 use tako_protocol::story::{Why, WhyFrom};
@@ -31,6 +31,7 @@ use crate::parts::empty_tab::empty_tab;
 use crate::parts::error_band::{ErrorBand, PATH_INDENT, error_band};
 use crate::parts::error_line::{ASK_AN_AGENT, ask_button, error_line};
 use crate::parts::face::face;
+use crate::parts::field::{labeled, one_line, several_lines};
 use crate::parts::file_header::{FileNote, file_header, file_row, repo_note};
 use crate::parts::fix_menu::{FixGroup, fix_menu, fix_row};
 use crate::parts::hidden_characters::hidden_characters_note;
@@ -136,6 +137,7 @@ impl Render for PartsSheet {
                     .child(covered_results(cx)),
             )
             .child(a_question_card(window, cx))
+            .child(fields(window, cx))
             .child(editor_parts(cx))
             .child(language_server_parts(cx))
             .child(places(cx))
@@ -543,6 +545,27 @@ fn a_question_card(window: &mut Window, cx: &mut App) -> Div {
         .child(question_field(&field, 38., false, cx).mt(px(8.)))
         .child(question_trouble(trouble.to_string(), cx));
     section("Question card", card, cx)
+}
+
+fn fields(window: &mut Window, cx: &mut App) -> Div {
+    let name = window.use_keyed_state("one-line", cx, |window, cx| {
+        InputState::new(window, cx).default_value("pr-watcher")
+    });
+    let goal = window.use_keyed_state("several-lines", cx, |window, cx| {
+        TextareaState::new(window, cx)
+            .auto_grow(2, 6)
+            .default_value("Watch my open PRs.\nFix what fails.")
+    });
+    let name = one_line("sheet-one-line", &name, TextRole::Body, window, cx);
+    let goal = several_lines("sheet-several-lines", &goal, window, cx);
+    let both = div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .w(px(460.))
+        .child(labeled("Name", name, cx))
+        .child(labeled("Goal", goal, cx));
+    section("Field", both, cx)
 }
 
 fn covered_results(cx: &App) -> Div {

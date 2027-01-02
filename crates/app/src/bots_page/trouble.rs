@@ -1,14 +1,15 @@
 use gpui::{
-    Context, Div, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, div, px,
+    App, Context, Div, InteractiveElement, ParentElement, Stateful, StatefulInteractiveElement,
+    Styled, div, px,
 };
 use tako_protocol::ask::{ErrorSource, ShownError};
-use tako_protocol::bot::Bot;
+use tako_protocol::bot::{Bot, BotRun};
 use tako_protocol::storage::FileError;
 use tako_terminal::visible;
 
 use super::{BotsPage, OpenSettingsAt, labels};
 use crate::labels::{OPEN_FILE, TRY_AGAIN, in_your_time};
-use crate::parts::error_line::{ASK_AN_AGENT, error_box_with_buttons_at_the_left};
+use crate::parts::error_line::{ASK_AN_AGENT, error_box, error_box_with_buttons_at_the_left};
 use crate::pull_requests::draw::{main_button, note, other_button};
 use crate::session_view::AskAnAgent;
 use crate::settings_page::labels::place_and_reason;
@@ -67,6 +68,51 @@ impl BotsPage {
             .on_click(move |_, _, cx| cx.open_with_system(&path));
         error_box_with_buttons_at_the_left(text, vec![ask, open], cx)
             .debug_selector(|| "cant-read-a-bot".to_string())
+    }
+
+    fn about_the_failed_run(&self, bot: &Bot, run: &BotRun, cx: &App) -> AskAnAgent {
+        let connection = self.connection.read(cx);
+        let live = connection.live_sessions().session(&run.run);
+        let arm = live.and_then(|live| live.info().arms.first());
+        let source = match arm {
+            Some(arm) => ErrorSource::Arm {
+                arm: arm.arm.clone(),
+            },
+            None => ErrorSource::File {
+                path: bot.path.clone(),
+            },
+        };
+        AskAnAgent {
+            source,
+            shown: ShownError {
+                message: labels::failed(&bot.id),
+                output: labels::why_it_ended(run),
+                at: in_your_time(&run.started, self.now().time_zone()),
+            },
+            folder: None,
+        }
+    }
+
+    pub(super) fn ask_about_the_run(
+        &self,
+        bot: &Bot,
+        run: &BotRun,
+        cx: &Context<BotsPage>,
+    ) -> (Stateful<Div>, Option<String>) {
+        let ask = self.about_the_failed_run(bot, run, cx);
+        let error = self.ask_error.as_ref();
+        let error = error.filter(|(about, _)| *about == ask.source);
+        let error = error.map(|(_, reason)| reason.clone());
+        let button = main_button("ask-about-the-run", ASK_AN_AGENT, cx)
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(ask.clone())));
+        (button, error)
+    }
+
+    pub(super) fn failed_line(&self, bot: &Bot, run: &BotRun, cx: &Context<BotsPage>) -> Div {
+        let (ask, error) = self.ask_about_the_run(bot, run, cx);
+        let text = labels::failed_at(&bot.id, run, &self.now());
+        let text = div().flex().flex_col().child(text).children(error);
+        error_box(text, vec![ask], cx).debug_selector(|| "a-bot-failed".to_string())
     }
 
     pub(super) fn cant_list_box(&self, why: &str, cx: &Context<BotsPage>) -> Div {

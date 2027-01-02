@@ -41,6 +41,7 @@ mod ask_an_agent;
 mod attach;
 mod blank;
 mod bots_chat;
+mod bots_memory;
 mod bots_page;
 mod bots_runs;
 mod brain_map;

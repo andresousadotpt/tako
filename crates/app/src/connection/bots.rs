@@ -1,11 +1,13 @@
 use gpui::{Context, Task};
 use tako_protocol::CallError;
 use tako_protocol::bot::{
-    BotAllowParams, BotId, BotList, BotRuns, BotSendParams, BotSetOnParams, BotStarted,
-    SandboxCheck,
+    BotAllowParams, BotId, BotList, BotMemory, BotMemoryParams, BotRuns, BotSendParams,
+    BotSetOnParams, BotStarted, DropFactParams, KeepFactParams, SandboxCheck, UndoMemoryParams,
 };
 use tako_protocol::types::Empty;
 use tako_protocol::types::SessionId;
+
+use tako_protocol::bot::setup::{ChangeFactParams, ForgetFactParams};
 
 use super::Connection;
 
@@ -22,6 +24,54 @@ impl Connection {
 
     pub fn list_bot_runs(&self, bot: BotId, cx: &mut Context<Connection>) -> Answer<BotRuns> {
         self.call(cx, move |takod| takod.bot_runs(&bot))
+    }
+
+    pub fn bot_memory(
+        &self,
+        bot: Option<BotId>,
+        cx: &mut Context<Connection>,
+    ) -> Answer<BotMemory> {
+        self.call(cx, move |takod| takod.bot_memory(&BotMemoryParams { bot }))
+    }
+
+    pub fn keep_bot_fact(
+        &self,
+        fact: KeepFactParams,
+        cx: &mut Context<Connection>,
+    ) -> Answer<Empty> {
+        self.call(cx, move |takod| takod.keep_bot_fact(&fact))
+    }
+
+    pub fn drop_bot_fact(
+        &self,
+        fact: DropFactParams,
+        cx: &mut Context<Connection>,
+    ) -> Answer<Empty> {
+        self.call(cx, move |takod| takod.drop_bot_fact(&fact))
+    }
+
+    pub fn change_bot_fact(
+        &self,
+        fact: ChangeFactParams,
+        cx: &mut Context<Connection>,
+    ) -> Answer<Empty> {
+        self.call(cx, move |takod| takod.change_bot_fact(&fact))
+    }
+
+    pub fn forget_bot_fact(
+        &self,
+        fact: ForgetFactParams,
+        cx: &mut Context<Connection>,
+    ) -> Answer<Empty> {
+        self.call(cx, move |takod| takod.forget_bot_fact(&fact))
+    }
+
+    pub fn undo_bot_memory(
+        &self,
+        change: UndoMemoryParams,
+        cx: &mut Context<Connection>,
+    ) -> Answer<Empty> {
+        self.call(cx, move |takod| takod.undo_bot_memory(&change))
     }
 
     pub fn send_to_bot(

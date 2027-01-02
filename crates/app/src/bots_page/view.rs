@@ -46,6 +46,9 @@ impl Render for BotsPage {
             let empty = Page::Bots.empty_state();
             return page.children(empty.map(|empty| empty_state(&empty, cx)));
         }
+        if self.reviews_memory {
+            return page.child(self.review_page(narrow, window, cx));
+        }
         let shows_the_list = !narrow || self.narrow == InANarrowWindow::TheList;
         let shows_the_bot = !narrow || self.narrow == InANarrowWindow::TheBot;
         let bot = self.selected_bot().filter(|_| shows_the_bot);
@@ -62,9 +65,10 @@ impl Render for BotsPage {
                     .border_color(hsla(cx.palette().border)),
             })
             .child(list_header(cx))
+            .children(self.facts_line(cx))
             .child(self.list(list, cx));
         page.children(shows_the_list.then_some(column))
-            .children(bot.map(|bot| self.bot(bot, narrow, composer, cx)))
+            .children(bot.map(|bot| self.bot(bot, narrow, composer, window, cx)))
     }
 }
 
@@ -85,7 +89,14 @@ fn list_header(cx: &App) -> Div {
 }
 
 impl BotsPage {
-    fn bot(&self, bot: &Bot, narrow: bool, composer: Option<Div>, cx: &Context<BotsPage>) -> Div {
+    fn bot(
+        &self,
+        bot: &Bot,
+        narrow: bool,
+        composer: Option<Div>,
+        window: &Window,
+        cx: &Context<BotsPage>,
+    ) -> Div {
         div()
             .flex()
             .flex_col()
@@ -100,6 +111,7 @@ impl BotsPage {
                         .child(self.chat(cx))
                         .children(composer.filter(|_| self.chat.older.is_none())),
                     BotTab::Runs => column.child(self.runs(bot, cx)),
+                    BotTab::Memory => column.child(self.memory_of(bot, window, cx)),
                 },
                 BotContent::Error(error) => column.child(self.cant_read(error, cx)),
             })

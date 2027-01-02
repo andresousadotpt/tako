@@ -38,6 +38,7 @@ The **Bots** page in the sidebar lists your bots, with what each one does or wai
 - **Your message** reaches a bot that works after its turn. It answers a bot that's stuck. When the bot is done, it goes on from its last run.
 - **The report** says what it did, with its pull request and what tako blocked. Check what you want to allow, and click **Allow and run again**. tako adds those rules to the bot's file.
 - **Runs** lists what it did before, the newest first. Open one to read its report or its whole chat.
+- **Memory** shows what the bot knows. Keep or drop what it learned from outside, and change or undo the rest. See [Memory](memory.md#check-its-memory).
 
 A terminal works too:
 

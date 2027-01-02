@@ -49,3 +49,25 @@ pub fn broken(bot: Value, line: u32, message: &str) -> Value {
 pub fn list(bots: Vec<Value>) -> Value {
     json!({"bots": bots, "not_trusted": []})
 }
+
+pub fn fact(name: &str, description: &str, text: &str) -> Value {
+    json!({
+        "name": name, "description": description, "text": text, "source": "chat", "from": null,
+        "created": "2026-12-14T09:00:00Z", "last_used": "2026-12-18T09:00:00Z", "stale": null,
+    })
+}
+
+pub fn waiting_fact(bot: &str, description: &str, from: &str) -> Value {
+    json!({
+        "bot": {"repo": null, "name": bot}, "name": description.replace(' ', "-"),
+        "description": description, "text": description, "from": from, "change": "add",
+        "reads_like_an_order": false,
+    })
+}
+
+pub fn memory_change(bot: &str, when: &str, did: &str, about: &str) -> Value {
+    json!({
+        "bot": {"repo": null, "name": bot}, "change": format!("change-{when}"), "when": when,
+        "did": did, "about": about,
+    })
+}

@@ -1,8 +1,8 @@
 use gpui::{
-    Anchor, AnyElement, App, Context, Div, Entity, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div, px,
+    Anchor, AnyElement, App, Context, Div, InteractiveElement, KeyDownEvent, ParentElement,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
-use gpui_component::input::{Enter, Input, InputState};
+use gpui_component::input::Enter;
 use tako_protocol::schedule::CronRead;
 use tako_terminal::visible;
 
@@ -11,6 +11,7 @@ use super::{SchedulesPage, labels};
 use crate::focus::stays_inside;
 use crate::parts::dialog::dialog_box;
 use crate::parts::dropdown::dropdown;
+use crate::parts::field::{FIELD_HEIGHT, labeled, one_line};
 use crate::parts::menu::under_a_control_in_a_dialog;
 use crate::parts::question::from_anywhere;
 use crate::parts::repo_badge::{BadgeSize, name_of_repo, repo_badge};
@@ -20,7 +21,6 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
 const WIDTH: f32 = 568.;
-const FIELD_HEIGHT: f32 = 32.;
 const TIME_WIDTH: f32 = 66.;
 
 impl SchedulesPage {
@@ -33,10 +33,10 @@ impl SchedulesPage {
         let palette = cx.palette();
         let name = labeled(
             labels::NAME,
-            field("name-of-a-schedule", &form.name, TextRole::Body, window, cx),
+            one_line("name-of-a-schedule", &form.name, TextRole::Body, window, cx),
             cx,
         );
-        let command = field(
+        let command = one_line(
             "command-of-a-schedule",
             &form.command,
             TextRole::Mono,
@@ -83,7 +83,7 @@ impl SchedulesPage {
         let segments = segments(each, cx);
         let word = |word: &'static str| note(word, cx.palette().muted, cx).flex_none();
         let time = || {
-            field("time-of-a-schedule", &form.time, TextRole::Mono, window, cx)
+            one_line("time-of-a-schedule", &form.time, TextRole::Mono, window, cx)
                 .flex_none()
                 .w(px(TIME_WIDTH))
         };
@@ -97,7 +97,7 @@ impl SchedulesPage {
                 .child(word(labels::AT))
                 .child(time()),
             When::Cron => row.child(
-                field("cron-of-a-schedule", &form.cron, TextRole::Mono, window, cx).flex_1(),
+                one_line("cron-of-a-schedule", &form.cron, TextRole::Mono, window, cx).flex_1(),
             ),
         };
         labeled(labels::WHEN, row, cx)
@@ -157,7 +157,7 @@ impl SchedulesPage {
             None => row
                 .child(note(labels::RUNS_IN, muted, cx).flex_none())
                 .child(
-                    field(
+                    one_line(
                         "folder-of-a-schedule",
                         &form.folder,
                         TextRole::Mono,
@@ -199,47 +199,6 @@ impl SchedulesPage {
             .child(button)
             .children(menu.map(|menu| under_a_control_in_a_dialog(menu, Anchor::TopLeft)))
     }
-}
-
-fn labeled(label: &'static str, content: impl IntoElement, cx: &App) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(6.))
-        .child(
-            div()
-                .text_role(TextRole::Button, cx)
-                .text_color(hsla(cx.palette().muted))
-                .child(label),
-        )
-        .child(content)
-}
-
-fn field(
-    id: &'static str,
-    input: &Entity<InputState>,
-    role: TextRole,
-    window: &Window,
-    cx: &App,
-) -> Div {
-    let palette = cx.palette();
-    let border = if input.focus_handle(cx).is_focused(window) {
-        palette.active
-    } else {
-        palette.border_strong
-    };
-    div()
-        .debug_selector(move || id.to_string())
-        .flex()
-        .items_center()
-        .min_w_0()
-        .h(px(FIELD_HEIGHT))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(hsla(border))
-        .bg(hsla(palette.background))
-        .text_color(hsla(palette.text))
-        .child(Input::new(input).appearance(false).text_role(role, cx))
 }
 
 fn trouble(form: &NewSchedule, field: Field, cx: &App) -> Option<Div> {

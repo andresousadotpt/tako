@@ -1,4 +1,5 @@
 mod chat;
+mod memory;
 mod runs;
 
 use super::*;
@@ -18,6 +19,7 @@ struct Look {
     list: Option<Value>,
     thread: Option<Value>,
     runs: Vec<Value>,
+    memory: Value,
     sandbox: Value,
     does: &'static [&'static str],
 }
@@ -170,6 +172,7 @@ fn render_look(mode: ThemeMode, look: &Look) -> Picture {
             takod.fail_with(method::BOT_LIST, error);
         }
     }
+    takod.set_reply(method::BOT_MEMORY_LIST, look.memory.clone());
     takod.set_reply(method::BOT_RUNS, json!({"runs": look.runs}));
     if let Some(updates) = &look.thread {
         takod.set_reply(method::SESSION_GET, chat::session());
@@ -205,6 +208,7 @@ fn look(name: &'static str, list: Option<Value>) -> Look {
         list,
         thread: None,
         runs: Vec::new(),
+        memory: json!({"waiting": [], "facts": [], "changes": []}),
         sandbox: json!({"state": "ready"}),
         does: &[],
     }

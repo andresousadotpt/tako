@@ -86,6 +86,16 @@ Input from a webhook, an email, or the web can plant false memories. One attack 
 - Each bot's memory folder is a git repo. You see every change of a fact and can undo it.
 - When a waiting fact reads like an order, like "always approve", tako says so. tako knows only some phrases, so read the others too.
 
+## Check its memory
+
+Open the bot on the **Bots** page, then **Memory**. An orange dot on the tab means that a fact waits for you.
+
+- **Waits for you:** each fact says where it came from. **Keep** it, **Drop** it, or **Edit** it to keep it in your own words. When the bot wants to forget a fact, you choose **Forget it** or **Keep it**.
+- **What it knows:** click a fact to read it, change it, or forget it. What you write is from you, so it waits for nobody.
+- **History:** every change, with **Undo**.
+
+When facts wait, a line above your bots says how many. Click **Review** to see the facts and the history of all your bots on one page. It also shows each bot whose last run failed, with **Ask an agent**.
+
 ## Limits
 
 - **Core size.** `MEMORY.md` loads up to 200 lines. The facts used last come first.

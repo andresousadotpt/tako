@@ -40,6 +40,7 @@ pub const STARTS_ON_ITS_OWN: &str =
 
 pub const CHAT: &str = "Chat";
 pub const RUNS: &str = "Runs";
+pub const MEMORY: &str = "Memory";
 pub const PARTS_OF_A_BOT: &str = "Parts of this bot";
 pub const NO_RUNS_YET: &str = "No runs yet";
 pub const OPEN_THE_CHAT: &str = "Open the chat";
@@ -201,6 +202,12 @@ pub fn is_stuck(bot: &BotId) -> String {
 
 pub fn failed(bot: &BotId) -> String {
     format!("{} couldn't finish", name(bot))
+}
+
+pub fn failed_at(bot: &BotId, run: &BotRun, now: &ZonedDateTime) -> String {
+    let when = on_a_day(&run.started, now);
+    let when = when.strip_prefix("today ").unwrap_or(&when);
+    format!("{} failed {when}: {}", name(bot), why_it_ended(run))
 }
 
 pub fn stopped_by_itself(bot: &BotId, why: &str) -> (String, String) {

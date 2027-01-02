@@ -17,6 +17,7 @@ pub mod error_band;
 pub mod error_line;
 pub mod face;
 pub mod failure;
+pub mod field;
 pub mod file_header;
 pub mod fix_menu;
 pub mod grip;
