@@ -16,3 +16,5 @@ Exports of the page "7 Delegate to a bot" in [mockups.figcraft](../../mockups.fi
 12. [276-bots-new-and-settings-dark.png](276-bots-new-and-settings-dark.png): the same in dark
 13. [277-bots-edit-and-changes.png](277-bots-edit-and-changes.png): what **Edit**, **Change**, and **+ Rule** open, and the changes of a run
 14. [277-bots-edit-and-changes-dark.png](277-bots-edit-and-changes-dark.png): the same in dark
+15. [278-menu-bar.png](278-menu-bar.png): the menu of the menu bar item, with two options for a permission, and its icon
+16. [278-menu-bar-dark.png](278-menu-bar-dark.png): the same in dark

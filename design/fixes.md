@@ -38,8 +38,7 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). @andre
 
 ## Delegate to a bot
 
-- **Must fix, [5-menu-bar](previews/delegate-to-a-bot/5-menu-bar.png).** Add **Stop all and quit** at the bottom. Add one practice item as a line; clicking it opens a flash round. Add "Update ready" when an update waits. See [0002](../docs/adrs/0002-process-model.md).
-- **Should fix, [5-menu-bar](previews/delegate-to-a-bot/5-menu-bar.png).** "Claude wants to run…" names the arm and the agent.
+- **Must fix, [5-menu-bar](previews/delegate-to-a-bot/5-menu-bar.png).** macOS draws a plain menu, with no cards or buttons. Screen [278](previews/delegate-to-a-bot/278-menu-bar.png) shows it. See [TDD 0034](../docs/tdds/0034-menu-bar.md).
 - **Should fix, [7-bots](previews/delegate-to-a-bot/7-bots.png).** Screens [274](previews/delegate-to-a-bot/274-bots-list-and-chat.png) to [276](previews/delegate-to-a-bot/276-bots-new-and-settings.png) show the mode, the sandbox, and what tako blocked. The goal card is the one of 274, and the box at the bottom has no agent picker. A bot uses your default agent ([0016](../docs/adrs/0016-model-settings.md)).
 - **Should fix, [26-bots-empty](previews/onboarding/26-bots-empty.png).** "Morning inbox" needs an email MCP server. Say so on the idea.
 
