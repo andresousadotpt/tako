@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tako_protocol::arm::ArmId;
 use tako_protocol::bot::{
-    BotId, BotQuestion, BotRun, BotRunState, BotWork, ConfigChange, PullRequestHead, Refusal,
-    StartedBy,
+    BotChanges, BotId, BotQuestion, BotRun, BotRunState, BotWork, ConfigChange, PullRequestHead,
+    Refusal, StartedBy,
 };
 
 use crate::definitions::bot::Bot;
@@ -40,6 +40,8 @@ pub struct BotRecord {
     pub config_changes: Vec<ConfigChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changes: Option<BotChanges>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asked_for: Option<PullRequestText>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -149,8 +151,16 @@ pub fn part_of(file: &SessionFile, arm: &ArmId) -> Part {
 
 pub fn shown(file: &SessionFile) -> Option<BotRun> {
     let record = file.bot.clone()?;
-    let left = (record.commit, record.pull_request);
-    let work = own_arm(file).and_then(|arm| work_of(arm, left));
+    let work = own_arm(file).and_then(|arm| {
+        Some(BotWork {
+            folder: arm.place.as_ref()?.folder().to_path_buf(),
+            branch: arm.branch().map(str::to_string),
+            commit: record.commit,
+            changes: record.changes,
+            pull_request: record.pull_request,
+            pull_request_ended: None,
+        })
+    });
     Some(BotRun {
         run: file.session.clone(),
         started_by: record.started_by,
@@ -165,18 +175,6 @@ pub fn shown(file: &SessionFile) -> Option<BotRun> {
         only_the_agents_sandbox: record.only_the_agents_sandbox,
         config_changes: record.config_changes,
         work,
-    })
-}
-
-fn work_of(
-    arm: &ArmRecord,
-    (commit, pull_request): (Option<String>, Option<String>),
-) -> Option<BotWork> {
-    Some(BotWork {
-        folder: arm.place.as_ref()?.folder().to_path_buf(),
-        branch: arm.branch().map(str::to_string),
-        commit,
-        pull_request,
     })
 }
 
@@ -211,6 +209,7 @@ pub mod tests {
             only_the_agents_sandbox: None,
             config_changes: Vec::new(),
             commit: None,
+            changes: None,
             asked_for: None,
             pull_request: None,
             outside: None,

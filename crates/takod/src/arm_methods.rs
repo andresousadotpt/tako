@@ -455,7 +455,17 @@ pub async fn history(
         arm: field(params.as_ref(), "arm")?,
     };
     comeback_methods::bring_back(&daemon, &params.arm).await;
-    match daemon.arms().history(&params.arm) {
+    let known = match daemon.arms().history(&params.arm) {
+        Ok(updates) => Ok(bots::run::without_takos_messages(
+            &daemon,
+            &params.arm,
+            updates,
+        )),
+        Err(error) => bots::run::thread_from_before(&daemon, &params.arm)
+            .await
+            .ok_or(error),
+    };
+    match known {
         Ok(updates) => Ok(ArmHistoryResult {
             updates,
             lost: false,

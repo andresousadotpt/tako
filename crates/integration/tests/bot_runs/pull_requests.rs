@@ -1,5 +1,7 @@
 use tako_integration::clock::FakeClock;
 use tako_integration::git::{add_remote, branches};
+use tako_protocol::bot::BotChanges;
+use tako_protocol::pull_request::PullRequestEnd;
 use tako_testkit::fake_cli::FakeCli;
 use tako_testkit::sample;
 
@@ -20,6 +22,10 @@ struct Hosted {
 }
 
 fn hosted(steps: &str, fixtures: &[&str]) -> Hosted {
+    hosted_with(steps, fixtures, None)
+}
+
+fn hosted_with(steps: &str, fixtures: &[&str], polls_every: Option<Duration>) -> Hosted {
     let changes = [
         ("tako/retry/writer-1", BRANCH),
         ("Retry failed uploads", TITLE),
@@ -29,6 +35,7 @@ fn hosted(steps: &str, fixtures: &[&str]) -> Hosted {
         steps: &format!("{START}{steps}"),
         gh: Some(gh.program()),
         clock: FakeClock::at(NOW),
+        polls_every,
         ..Setup::default()
     });
     let remote = add_remote(bot.repo.path(), "git@github.com:acme/api.git");
@@ -63,6 +70,12 @@ fn a_bot_opens_a_draft_pull_request_from_its_own_branch() {
     assert!(printed.contains(&says), "{printed}");
     let work = hosted.bot.runs().remove(0).work.unwrap();
     assert_eq!(work.pull_request.as_deref(), Some(URL));
+    assert_eq!(work.pull_request_ended, None);
+    let changes = BotChanges {
+        commits: 1,
+        files: 1,
+    };
+    assert_eq!(work.changes, Some(changes));
     assert_eq!(branches(hosted.remote.path()), ["main", BRANCH]);
     let pushed = git(hosted.remote.path(), &["rev-parse", BRANCH]);
     assert_eq!(Some(pushed), work.commit);
@@ -71,6 +84,21 @@ fn a_bot_opens_a_draft_pull_request_from_its_own_branch() {
     let text = "It waits for the timer now.\n\n**In this repo**\n\n- `fix.txt`\n";
     assert_eq!(opened.stdin, text);
     assert!(hosted.bot.app.list_sessions().unwrap().sessions.is_empty());
+}
+
+#[test]
+fn the_runs_say_that_a_pull_request_was_merged() {
+    let steps = format!("{WRITES}{OPENS}");
+    let fixtures = ["sign-in", "find-none", "open-draft", "read-merged"];
+    let often = Some(Duration::from_millis(100));
+    let hosted = hosted_with(&steps, &fixtures, often);
+    hosted.bot.run_to_its_end();
+    let run = hosted.bot.until(|run| {
+        let work = run.work.as_ref();
+        work.is_some_and(|work| work.pull_request_ended.is_some())
+    });
+    let ended = run.work.unwrap().pull_request_ended;
+    assert_eq!(ended, Some(PullRequestEnd::Merged));
 }
 
 #[test]

@@ -99,6 +99,9 @@ fn apply(
 ) -> Result<(), String> {
     let _one_at_a_time = daemon.bots().changes_memory();
     let memory = memory_of(daemon, bot);
+    if memory.facts().is_empty() {
+        return Ok(());
+    }
     let waiting = waiting_changes(&memory);
     let is_as_sent = |name: &String| {
         let was = sent.iter().find(|fact| fact.name == *name);

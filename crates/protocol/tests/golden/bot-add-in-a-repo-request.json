@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"bot.add","params":{"goal":"Fix the build when it breaks.","name":"fix-ci","place":{"folder":"/Users/example/repos/api","kind":"repo"},"trigger":{"by":"webhook","events":["check_run"]}}}

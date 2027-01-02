@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"bot.add","params":{"goal":"Watch my open PRs until each one is merged.","name":"pr-watcher","place":{"kind":"you","repo":"~/repos/api"},"trigger":{"by":"your_pull_requests","every":"1m"}}}

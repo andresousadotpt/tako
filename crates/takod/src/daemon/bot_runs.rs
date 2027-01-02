@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use tako_protocol::RpcError;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::bot::{BotId, BotRun, BotRunState};
@@ -75,6 +77,18 @@ impl Daemon {
         });
     }
 
+    pub fn give_up_on_a_stuck_bot_run(&self, bot: &BotId) -> bool {
+        let newest = self.newest_run_of_bot(bot);
+        let Some(stuck) = newest.filter(|run| run.state == BotRunState::Stuck) else {
+            return false;
+        };
+        self.change_bot_run(&stuck.run, |record| {
+            record.state = BotRunState::Stopped;
+            record.why = None;
+        });
+        true
+    }
+
     pub fn is_a_bots(&self, session: &SessionId) -> bool {
         let shared = self.shared();
         let file = shared.sessions.get(session);
@@ -95,9 +109,16 @@ impl Daemon {
     }
 
     pub fn runs_of_bot(&self, bot: &BotId) -> Vec<BotRun> {
+        let ended: HashMap<_, _> = self.pull_requests().ended().into_iter().collect();
         let shared = self.shared();
         let own = shared.sessions.of_bots().filter(|file| is_of(file, bot));
-        let mut runs: Vec<BotRun> = own.filter_map(record::shown).collect();
+        let own = own.filter_map(record::shown).map(|mut run| {
+            if let Some(work) = &mut run.work {
+                work.pull_request_ended = ended.get(&run.run).map(|ended| ended.how);
+            }
+            run
+        });
+        let mut runs: Vec<BotRun> = own.collect();
         runs.sort_by(|one, other| other.started.cmp(&one.started));
         runs
     }

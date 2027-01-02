@@ -203,7 +203,7 @@ fn why_not_done(name: &str, run: &BotRun) -> String {
 mod tests {
     use std::path::PathBuf;
 
-    use tako_protocol::bot::{BotContent, BotId, StartedBy};
+    use tako_protocol::bot::{BotChanges, BotContent, BotId, StartedBy};
     use tako_protocol::storage::{FileError, RepoId};
 
     use super::*;
@@ -230,6 +230,7 @@ mod tests {
             newest: None,
             paused: None,
             cant_check: None,
+            missing_server: None,
             webhook: None,
         }
     }
@@ -283,7 +284,12 @@ mod tests {
                 folder: PathBuf::from("/home/example/api"),
                 branch: Some("tako/triage/2026-12-31-0900".to_string()),
                 commit: Some("1a2b3c4d5e6f".to_string()),
+                changes: Some(BotChanges {
+                    commits: 1,
+                    files: 3,
+                }),
                 pull_request: Some("https://github.com/acme/api/pull/12".to_string()),
+                pull_request_ended: None,
             }),
             refusals: vec![
                 Refusal {

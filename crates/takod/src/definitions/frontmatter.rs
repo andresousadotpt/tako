@@ -1,9 +1,10 @@
+use std::path::Path;
+
 use serde_json::Value;
 
-use crate::settings;
-use crate::yaml::split_frontmatter;
-
 use super::arm::NO_FRONTMATTER;
+use crate::settings;
+use crate::yaml::{self, split_frontmatter};
 
 pub fn set_field(text: &str, key: &[&str], value: &Value) -> Result<String, String> {
     let split = split_frontmatter(text).map_err(|error| error.to_string())?;
@@ -12,6 +13,23 @@ pub fn set_field(text: &str, key: &[&str], value: &Value) -> Result<String, Stri
     let changed = settings::set_value(fields, &key, value).map_err(|error| format!("{error:?}"))?;
     let line_end = if changed.ends_with('\n') { "" } else { "\n" };
     Ok(text.replacen(fields, &format!("{changed}{line_end}"), 1))
+}
+
+pub fn fields_of(text: &str) -> Result<Value, String> {
+    let split = split_frontmatter(text).map_err(|error| error.to_string())?;
+    let fields = split.yaml.ok_or(NO_FRONTMATTER)?;
+    yaml::parse(Path::new(""), fields).map_err(|error| error.message)
+}
+
+pub fn set_body(text: &str, body: &str) -> Result<String, String> {
+    let split = split_frontmatter(text).map_err(|error| error.to_string())?;
+    split.yaml.ok_or(NO_FRONTMATTER)?;
+    let fields = text.strip_suffix(split.body).unwrap_or(text);
+    Ok(format!("{fields}\n{body}\n"))
+}
+
+pub fn new_file(name: &str, body: &str) -> String {
+    format!("---\nname: {name}\n---\n\n{}\n", body.trim())
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use tako_protocol::bot::{BotRunState, ConfigChange};
+use tako_protocol::bot::{BotChanges, BotRunState, ConfigChange};
 use tako_protocol::types::SessionId;
 
 use super::memory;
@@ -98,7 +98,10 @@ pub async fn finish(daemon: &Arc<Daemon>, stretch: &Stretch, ending: Ending) {
         if !left_nothing_running {
             record.add_problem(STILL_RUNS.to_string());
         }
-        record.commit = kept.commit.or(record.commit.take());
+        if let Some((commit, changes)) = kept.commit {
+            record.commit = Some(commit);
+            record.changes = Some(changes);
+        }
         record.pull_request = kept.pull_request.or(record.pull_request.take());
         if let Some(problem) = kept.problem {
             record.add_problem(problem);
@@ -163,7 +166,7 @@ fn shown(change: Change, known_values: &[String]) -> ConfigChange {
 
 #[derive(Default)]
 struct Kept {
-    commit: Option<String>,
+    commit: Option<(String, BotChanges)>,
     pull_request: Option<String>,
     problem: Option<String>,
 }
@@ -199,7 +202,7 @@ async fn commit(
     daemon: &Arc<Daemon>,
     record: &BotRecord,
     worktree: &Worktree,
-) -> Result<Option<String>, String> {
+) -> Result<Option<(String, BotChanges)>, String> {
     let message = commit_message(
         &record.bot.name,
         record.report.as_deref().unwrap_or_default(),
@@ -212,10 +215,14 @@ async fn commit(
         if commit::branch(&git, &folder).map_err(said)? != Some(branch) {
             return Err(OTHER_BRANCH.to_string());
         }
-        commit::commit_all(&git, &folder, &message, Hooks::Off).map_err(said)
+        let head = commit::commit_all(&git, &folder, &message, Hooks::Off).map_err(said)?;
+        if head == base {
+            return Ok(None);
+        }
+        let (commits, files) = commit::count_since(&git, &folder, &base).map_err(said)?;
+        Ok(Some((head, BotChanges { commits, files })))
     });
-    let head = committed.await.map_err(|error| error.to_string())??;
-    Ok((head != base).then_some(head))
+    committed.await.map_err(|error| error.to_string())?
 }
 
 fn commit_message(bot: &str, report: &str) -> String {

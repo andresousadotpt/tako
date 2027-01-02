@@ -10,6 +10,7 @@ pub mod run;
 pub mod sandbox;
 pub mod scripts;
 pub mod servers;
+pub mod setup;
 pub mod watch;
 pub mod webhooks;
 pub mod wrap;

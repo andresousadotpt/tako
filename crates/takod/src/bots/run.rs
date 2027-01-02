@@ -5,7 +5,7 @@ mod limits;
 mod memory;
 mod message;
 mod old;
-mod place;
+pub mod place;
 mod prompt;
 
 use std::path::PathBuf;
@@ -21,7 +21,7 @@ pub use self::allow::allow_and_run;
 use self::ending::Ending;
 pub use self::ending::{finish, left_by_a_stopped_takod};
 pub use self::its_loop::{ITS_LOOP_WORKS, loop_moved, run_its_loop};
-pub use self::memory::uses;
+pub use self::memory::{thread_from_before, uses, without_takos_messages};
 pub use self::message::send;
 pub use self::place::find as folder_of;
 use super::Stretch;
@@ -117,6 +117,7 @@ async fn open_and_begin(
         mode: bot.mode,
         folder,
     })?;
+    keep_only_the_newest_thread(daemon, id);
     super::changed(daemon);
     limits::end_after_its_time(daemon, &stretch);
     let begun = match agent {
@@ -130,6 +131,12 @@ async fn open_and_begin(
         finish(daemon, &stretch, Ending::failed(error.message)).await;
     }
     Ok(stretch.run)
+}
+
+fn keep_only_the_newest_thread(daemon: &Daemon, id: &BotId) {
+    for older in daemon.runs_of_bot(id).into_iter().skip(1) {
+        daemon.arms().forget_histories_of(&older.run);
+    }
 }
 
 fn ready_to_run(found: &Found) -> Result<&Bot, RpcError> {
@@ -169,6 +176,7 @@ fn new_record(daemon: &Daemon, id: &BotId, bot: &Bot, started_by: StartedBy) -> 
         only_the_agents_sandbox: None,
         config_changes: Vec::new(),
         commit: None,
+        changes: None,
         asked_for: None,
         pull_request: None,
         turns: 0,
@@ -241,6 +249,10 @@ async fn tell(daemon: &Arc<Daemon>, stretch: &Stretch, arm: ArmId, text: &str) {
 }
 
 pub async fn stop(daemon: &Arc<Daemon>, id: &BotId) -> Result<(), RpcError> {
+    if daemon.give_up_on_a_stuck_bot_run(id) {
+        super::changed(daemon);
+        return Ok(());
+    }
     let working = daemon.working_bot_run(id);
     let stretch = working.and_then(|run| daemon.bots().now(&run));
     let stretch =

@@ -137,10 +137,16 @@ pub const BOT_SET_ON: &str = "bot.set_on";
 pub const BOT_RUN: &str = "bot.run";
 pub const BOT_STOP: &str = "bot.stop";
 pub const BOT_RUNS: &str = "bot.runs";
+pub const BOT_ADD: &str = "bot.add";
+pub const BOT_SAVE: &str = "bot.save";
+pub const BOT_SET_FACE: &str = "bot.set_face";
+pub const BOT_DELETE: &str = "bot.delete";
 pub const BOT_CHANGED: &str = "bot.changed";
 pub const BOT_MEMORY_LIST: &str = "bot_memory.list";
 pub const BOT_MEMORY_KEEP: &str = "bot_memory.keep";
 pub const BOT_MEMORY_DROP: &str = "bot_memory.drop";
+pub const BOT_MEMORY_CHANGE: &str = "bot_memory.change";
+pub const BOT_MEMORY_FORGET: &str = "bot_memory.forget";
 pub const BOT_MEMORY_UNDO: &str = "bot_memory.undo";
 pub const SANDBOX_CHECK: &str = "sandbox.check";
 pub const SCHEDULE_LIST: &str = "schedule.list";
@@ -297,6 +303,12 @@ pub fn is_only_for_the_app(method: &str) -> bool {
                 | PULL_REQUEST_DELETE_WORKTREE
                 | BOT_SET_ON
                 | BOT_ALLOW_AND_RUN
+                | BOT_ADD
+                | BOT_SAVE
+                | BOT_SET_FACE
+                | BOT_DELETE
+                | BOT_MEMORY_CHANGE
+                | BOT_MEMORY_FORGET
                 | BOT_MEMORY_KEEP
                 | BOT_MEMORY_DROP
                 | BOT_MEMORY_UNDO
@@ -358,6 +370,12 @@ mod tests {
     fn only_the_app_turns_a_bot_on() {
         assert!(is_only_for_the_app(BOT_SET_ON));
         assert!(is_only_for_the_app(BOT_ALLOW_AND_RUN));
+        assert!(is_only_for_the_app(BOT_ADD));
+        assert!(is_only_for_the_app(BOT_SAVE));
+        assert!(is_only_for_the_app(BOT_SET_FACE));
+        assert!(is_only_for_the_app(BOT_DELETE));
+        assert!(is_only_for_the_app(BOT_MEMORY_CHANGE));
+        assert!(is_only_for_the_app(BOT_MEMORY_FORGET));
         assert!(!is_only_for_the_app(BOT_SEND));
         assert!(is_only_for_the_app(BOT_MEMORY_KEEP));
         assert!(is_only_for_the_app(BOT_MEMORY_DROP));

@@ -16,6 +16,11 @@ use crate::switches::check_trust;
 const ONE_REPO: &str = "tako can't run a bot in more than one repo yet. Keep one in repos.";
 const FROM_HOME: &str = "~/";
 
+pub fn folder_of(daemon: &Daemon, found: &Found, bot: &Bot) -> Option<PathBuf> {
+    let its_repo = || bot.repos.first().map(|repo| in_your_home(daemon, repo));
+    found.folder.clone().or_else(its_repo)
+}
+
 pub async fn find(
     daemon: &Arc<Daemon>,
     found: &Found,

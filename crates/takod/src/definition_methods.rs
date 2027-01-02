@@ -1,4 +1,5 @@
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -6,6 +7,7 @@ use serde_json::Value;
 use tako_protocol::definition::{
     CopyOf, DefinitionCreated, DefinitionKind, DefinitionPlace, NewDefinitionPlace,
 };
+use tako_protocol::storage::RepoId;
 use tako_protocol::types::InvalidParamsData;
 use tako_protocol::{RpcError, code};
 
@@ -20,6 +22,7 @@ use crate::rules::repo;
 use crate::rules::write::RepoEdit;
 use crate::trust::files::TAKO_FOLDER;
 use crate::trust::links::why_tako_ignores;
+use crate::trust::record;
 use crate::{atomic, loop_methods, trust_methods};
 
 pub struct NewFile {
@@ -209,6 +212,24 @@ pub fn trust_own_file(
             "tako can't write the trust record: {error}"
         ))),
     }
+}
+
+pub fn remove_own_file(
+    daemon: &Daemon,
+    repo: Option<&RepoId>,
+    kind_folder: &str,
+    path: &Path,
+) -> io::Result<()> {
+    if let Some(repo) = repo {
+        let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+        let in_the_repo = [TAKO_FOLDER, kind_folder, &file_name].join("/");
+        let before = fs::read(path)?;
+        let home = &daemon.config().home;
+        daemon
+            .trust()
+            .change_records(|| record::record_own_removal(home, repo, &in_the_repo, &before))?;
+    }
+    fs::remove_file(path)
 }
 
 pub fn invalid(field: &str, message: String) -> RpcError {

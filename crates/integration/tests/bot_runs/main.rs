@@ -1,5 +1,6 @@
 mod chat;
 mod command;
+mod delete;
 mod heartbeat;
 mod its_loop;
 mod line;
@@ -29,6 +30,7 @@ use tako_protocol::bot::{BotAnswerParams, BotId, BotRun, BotRunState, SandboxChe
 use tako_protocol::types::ClientKind;
 use tako_testkit::fake_agent::FakeAgentProfile;
 use tako_testkit::{MemorySecretStore, TempHome};
+use takod::app_check::AppRule;
 use takod::{BotTimes, Clock, SystemClock};
 use tempfile::TempDir;
 
@@ -144,6 +146,7 @@ struct Setup<'a> {
     settings: &'a str,
     secrets: Arc<dyn SecretStore>,
     clock: Arc<dyn Clock>,
+    polls_every: Option<Duration>,
     loop_file: &'a str,
     in_the_loop: &'a [InTheLoop<'a>],
 }
@@ -162,6 +165,7 @@ impl Default for Setup<'_> {
             settings: "",
             secrets: Arc::new(MemorySecretStore::new()),
             clock: Arc::new(SystemClock),
+            polls_every: None,
             loop_file: "",
             in_the_loop: &[],
         }
@@ -278,12 +282,16 @@ impl ABot {
         let own_home = user_home.path().to_path_buf();
         let takod = TestTakod::start_in(home, |config| {
             config.shipped_agents = Vec::new();
+            config.app_rule = AppRule::ThisProcess;
             config.sandbox = setup.sandbox;
             config.secrets = setup.secrets;
             config.agent_env.user_home = Some(own_home);
             config.bots = setup.times;
             config.clock = setup.clock;
             config.look_at_the_clock_every = LOOKS_EVERY;
+            if let Some(every) = setup.polls_every {
+                config.poll_pull_requests_every = every;
+            }
             config.gh = setup.gh.unwrap_or(config.gh.clone());
         });
         let app = takod.connect_as(ClientKind::App);
@@ -297,11 +305,14 @@ impl ABot {
     }
 
     fn says(&self, steps: &str) {
-        let script = Setup {
+        self.says_as(&Setup {
             steps,
             ..Setup::default()
-        };
-        write_agent(self.takod.home(), self.agent_folder.path(), &script);
+        });
+    }
+
+    fn says_as(&self, script: &Setup) {
+        write_agent(self.takod.home(), self.agent_folder.path(), script);
     }
 
     fn restarted(self, steps: &str) -> ABot {
@@ -357,8 +368,12 @@ impl ABot {
     }
 
     fn until_it_has_a_prompt(&self) {
+        self.until_it_has_prompts(1);
+    }
+
+    fn until_it_has_prompts(&self, count: usize) {
         let started = Instant::now();
-        while self.requests("session/prompt").is_empty() {
+        while self.requests("session/prompt").len() < count {
             assert!(started.elapsed() < WAIT, "the bot never got its goal");
             thread::sleep(POLL);
         }

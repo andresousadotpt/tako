@@ -16,6 +16,7 @@ pub mod error;
 pub mod evidence;
 pub mod explain;
 pub mod file;
+pub mod file_name;
 pub mod first_commit;
 pub mod folder;
 pub mod frame;
@@ -68,5 +69,5 @@ pub use message::{Message, Notification, Outcome, Request, Response};
 pub use start::{LaunchError, Launcher, StartError, connect_or_start};
 pub use takod::{Incoming, Listener, Takod};
 
-pub const PROTOCOL: u32 = 152;
+pub const PROTOCOL: u32 = 153;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

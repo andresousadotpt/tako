@@ -127,6 +127,7 @@ mod tests {
     use std::path::PathBuf;
 
     use tako_protocol::agent::PermissionMode;
+    use tako_protocol::bot::setup::{BotKnowledge, BotRules};
     use tako_protocol::bot::{BotFields, BotId, BotWebhook, CantCheck, Face};
     use tako_protocol::storage::{FileError, RepoId};
 
@@ -142,18 +143,26 @@ mod tests {
                 Some(_) => PathBuf::from("/home/example/api/.tako/bots/pr-watcher.md"),
                 None => PathBuf::from("/home/example/.tako/bots/pr-watcher.md"),
             },
-            content: BotContent::Fields(BotFields {
+            content: BotContent::Fields(Box::new(BotFields {
                 face: Face::Robot,
                 trigger,
                 mode: PermissionMode::Ask,
                 reports: None,
                 goal: "Watch my open PRs.".to_string(),
-            }),
+                repos: Vec::new(),
+                loop_name: None,
+                knowledge: BotKnowledge::default(),
+                mcp: Vec::new(),
+                permissions: BotRules::default(),
+                reads_others: None,
+                hash: String::new(),
+            })),
             on,
             waits_in_line: false,
             newest: None,
             paused: None,
             cant_check: None,
+            missing_server: None,
             webhook: None,
         }
     }

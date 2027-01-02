@@ -156,6 +156,20 @@ fn secret_of(store: &dyn SecretStore, id: &str) -> Option<String> {
     store.value(&secret_name(id)).ok()
 }
 
+pub fn forget_secret(daemon: &Daemon, key: &str) {
+    let Some(id) = daemon.timer().known_webhook_id(key) else {
+        return;
+    };
+    let secrets = &daemon.config().secrets;
+    let name = secret_name(&id);
+    if !secrets.contains(&name).unwrap_or(false) {
+        return;
+    }
+    if let Err(error) = secrets.delete(&name) {
+        tracing::warn!(%error, "can't delete the secret of a deleted bot's webhook");
+    }
+}
+
 pub fn shown(daemon: &Daemon, found: &Found) -> Option<BotWebhook> {
     events_of(found)?;
     let key = key_of_bot(found);

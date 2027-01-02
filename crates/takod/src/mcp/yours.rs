@@ -83,6 +83,10 @@ pub fn sources(daemon: &Daemon, session: Option<&SessionId>) -> Vec<Source> {
     let folders = session
         .and_then(|session| daemon.session_folders(session).ok())
         .unwrap_or_default();
+    sources_in(daemon, &folders)
+}
+
+pub fn sources_in(daemon: &Daemon, folders: &[PathBuf]) -> Vec<Source> {
     std::iter::once(Source::global(&daemon.config().home))
         .chain(folders.iter().map(|folder| {
             let trust = daemon.trust();

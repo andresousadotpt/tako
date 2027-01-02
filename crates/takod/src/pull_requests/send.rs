@@ -17,6 +17,7 @@ use super::links::{Links, with_links};
 use super::relink;
 use super::scan::{Scan, keep_the_first};
 use super::{body, draft, ended, lfs};
+use crate::bots;
 use crate::daemon::Daemon;
 use crate::git::hooks::Hooks;
 use crate::git::push::{self, Push, PushError};
@@ -127,6 +128,9 @@ pub async fn tell_apps(daemon: &Arc<Daemon>, session: &SessionId) -> PullRequest
         }
     };
     daemon.pull_requests_changed(&state);
+    if daemon.is_a_bots(session) {
+        bots::changed(daemon);
+    }
     state
 }
 

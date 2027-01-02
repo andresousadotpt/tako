@@ -24,8 +24,6 @@ use crate::schedules::found::{self, Found};
 use crate::schedules::{self, run};
 use crate::session_methods::in_background;
 use crate::timer::Kind;
-use crate::trust::files::TAKO_FOLDER;
-use crate::trust::record;
 use crate::{definitions, switches, trust_methods};
 
 const MOST_LINES: usize = 400;
@@ -300,29 +298,17 @@ fn delete_file_and_runs(daemon: &Daemon, found: &Found) -> Result<(), RpcError> 
         let path = found.path.display();
         RpcError::internal(format!("tako can't delete {path}: {error}"))
     };
-    if let Some(repo) = &found.id.repo {
-        keep_the_rest_trusted(daemon, repo, found).map_err(failed)?;
-        fs::remove_file(&found.path).map_err(failed)?;
+    let repo = found.id.repo.as_ref();
+    definition_methods::remove_own_file(daemon, repo, SCHEDULES.folder, &found.path)
+        .map_err(failed)?;
+    if let Some(repo) = repo {
         trust_methods::check_now(daemon, &found.folder);
         turn_on_in(daemon, repo, &found.id.name, None)?;
-    } else {
-        fs::remove_file(&found.path).map_err(failed)?;
     }
     let schedules = daemon.schedules();
     let key = found::key_of(&found.id);
     daemon.timer().forget(Kind::Schedules, &key);
     schedules.log().delete(&found.id).map_err(failed)
-}
-
-fn keep_the_rest_trusted(daemon: &Daemon, repo: &RepoId, found: &Found) -> io::Result<()> {
-    let file_name = found.path.file_name().unwrap_or_default().to_string_lossy();
-    let in_the_repo = [TAKO_FOLDER, SCHEDULES.folder, &file_name].join("/");
-    let before = fs::read(&found.path)?;
-    let home = &daemon.config().home;
-    daemon
-        .trust()
-        .change_records(|| record::record_own_removal(home, repo, &in_the_repo, &before))
-        .map(drop)
 }
 
 async fn find(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Found, RpcError> {

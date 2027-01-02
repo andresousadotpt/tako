@@ -68,6 +68,20 @@ impl Memory {
         self.in_home.join(INDEX)
     }
 
+    pub fn every_file_in_home(&self) -> Vec<PathBuf> {
+        let in_home = |folder: &str| {
+            let files = fs::read_dir(self.folder().join(folder));
+            let files = files.into_iter().flatten().flatten();
+            let folder = self.in_home.join(folder);
+            files.map(move |file| folder.join(file.file_name()))
+        };
+        [FACTS, WAITING, EPISODES]
+            .into_iter()
+            .flat_map(in_home)
+            .chain([self.index_in_home()])
+            .collect()
+    }
+
     pub fn facts(&self) -> Vec<Named<Fact>> {
         let mut facts = self.all_in(FACTS);
         facts.sort_by(|one, other| {

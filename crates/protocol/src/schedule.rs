@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::client::{CallError, Client};
-use crate::method;
 use crate::storage::{FileError, RepoId};
 use crate::types::Empty;
+use crate::{file_name, method};
 
 pub const RUNS_IN_A_ROW: usize = 7;
 
@@ -17,12 +17,7 @@ pub struct ScheduleId {
 
 impl ScheduleId {
     pub fn shown_name(&self) -> String {
-        let words = self.name.replace('-', " ");
-        let mut letters = words.chars();
-        match letters.next() {
-            Some(first) => first.to_uppercase().chain(letters).collect(),
-            None => words,
-        }
+        file_name::in_words(&self.name)
     }
 }
 

@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -6,6 +7,9 @@ use jiff::ZonedDateTime;
 use serde_json::Value;
 use tako_platform::sandbox::SandboxState;
 use tako_protocol::RpcError;
+use tako_protocol::bot::setup::{
+    BotAddParams, BotAdded, BotKnowledge, BotRules, BotSaveParams, BotSaved, BotSetFaceParams,
+};
 use tako_protocol::bot::{
     Bot, BotContent, BotFields, BotId, BotList, BotRuns, BotStarted, BotTrigger, Face,
     SandboxCheck, StartedBy,
@@ -13,13 +17,14 @@ use tako_protocol::bot::{
 use tako_protocol::types::{Empty, SessionId};
 
 use crate::bots::found::{self, Found};
-use crate::bots::{self, confine, line, run, webhooks};
+use crate::bots::{self, confine, line, run, servers, setup, webhooks};
 use crate::daemon::Daemon;
 use crate::definitions::bot::{self as file, Heartbeat, Trigger, Watches};
+use crate::mcp::yours;
 use crate::params::field;
 use crate::session_methods::in_background;
 use crate::switches;
-use crate::timer::Kind;
+use crate::trust::digest;
 
 pub async fn list(daemon: Arc<Daemon>) -> Result<BotList, RpcError> {
     let all = found::all(&daemon).await;
@@ -70,6 +75,46 @@ pub async fn stop(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, R
     Ok(Empty {})
 }
 
+pub async fn add(daemon: Arc<Daemon>, params: Option<Value>) -> Result<BotAdded, RpcError> {
+    let params = params.as_ref();
+    let new = BotAddParams {
+        name: field(params, "name")?,
+        goal: field(params, "goal")?,
+        trigger: field(params, "trigger")?,
+        place: field(params, "place")?,
+    };
+    let bot = setup::add(&daemon, new).await?;
+    Ok(BotAdded { bot })
+}
+
+pub async fn save(daemon: Arc<Daemon>, params: Option<Value>) -> Result<BotSaved, RpcError> {
+    let params = params.as_ref();
+    let change = BotSaveParams {
+        bot: field(params, "bot")?,
+        hash: field(params, "hash")?,
+        change: field(params, "change")?,
+    };
+    let hash = setup::save(&daemon, change).await?;
+    Ok(BotSaved { hash })
+}
+
+pub async fn set_face(daemon: Arc<Daemon>, params: Option<Value>) -> Result<BotSaved, RpcError> {
+    let params = params.as_ref();
+    let face = BotSetFaceParams {
+        bot: field(params, "bot")?,
+        hash: field(params, "hash")?,
+        png: field(params, "png")?,
+    };
+    let hash = setup::set_face(&daemon, face).await?;
+    Ok(BotSaved { hash })
+}
+
+pub async fn delete(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
+    let bot: BotId = field(params.as_ref(), "bot")?;
+    setup::delete(&daemon, &bot).await?;
+    Ok(Empty {})
+}
+
 pub async fn set_on(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
     let bot: BotId = field(params.as_ref(), "bot")?;
     let on: bool = field(params.as_ref(), "on")?;
@@ -78,22 +123,9 @@ pub async fn set_on(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
         switches::check_trust(&daemon, bot.repo.as_ref(), folder).await?;
     }
     let changing = Arc::clone(&daemon);
-    in_background(move || turn(&changing, &found, on)).await??;
+    in_background(move || found.turn(&changing, on)).await??;
     bots::changed(&daemon);
     Ok(Empty {})
-}
-
-fn turn(daemon: &Daemon, found: &Found, on: bool) -> Result<(), RpcError> {
-    let BotId { repo, name } = &found.id;
-    match repo {
-        None => switches::turn_yours(daemon, Kind::Bots, name, on),
-        Some(repo) => {
-            let folder = found.folder.as_deref().filter(|_| on);
-            switches::turn_in_a_repo::<file::Bot>(daemon, repo, name, folder)?;
-            daemon.timer().starts_over(&line::key_of_bot(found));
-            Ok(())
-        }
-    }
 }
 
 pub fn runs(daemon: &Daemon, params: Option<&Value>) -> Result<BotRuns, RpcError> {
@@ -114,10 +146,13 @@ fn shown(daemon: &Daemon, found: Found, now: &ZonedDateTime) -> Bot {
     let key = line::key_of_bot(&found);
     let waits_in_line = daemon.timer().waits_in_line(&key);
     let paused = daemon.timer().paused(&key);
+    let bot = found.read.as_ref().ok();
+    let missing_server = bot.and_then(|bot| missing_server(daemon, &found, bot));
     Bot {
         webhook: webhooks::shown(daemon, &found),
+        missing_server,
         content: match found.read {
-            Ok(read) => BotContent::Fields(fields_of(read, &found.path, found.on, now)),
+            Ok(read) => BotContent::Fields(Box::new(fields_of(read, &found.path, found.on, now))),
             Err(error) => BotContent::Error(error),
         },
         newest: daemon.newest_run_of_bot(&found.id),
@@ -130,8 +165,25 @@ fn shown(daemon: &Daemon, found: Found, now: &ZonedDateTime) -> Bot {
     }
 }
 
+fn missing_server(daemon: &Daemon, found: &Found, bot: &file::Bot) -> Option<String> {
+    let folder = run::place::folder_of(daemon, found, bot);
+    let sources = yours::sources_in(daemon, &Vec::from_iter(folder));
+    servers::first_missing_in(&sources, &bot.mcp)
+}
+
 fn fields_of(bot: file::Bot, path: &Path, on: bool, now: &ZonedDateTime) -> BotFields {
     BotFields {
+        reads_others: bot.reads_text_from_others(),
+        hash: fs::read(path).map_or_else(|_| String::new(), |file| digest::bytes_hash(&file)),
+        permissions: rules_of(&bot.permissions),
+        knowledge: BotKnowledge {
+            library: bot.knowledge.library,
+            notes: bot.knowledge.notes,
+            paths: bot.knowledge.paths,
+        },
+        repos: bot.repos,
+        loop_name: bot.loop_name,
+        mcp: bot.mcp,
         face: match bot.face {
             Face::Image(image) => Face::Image(path.with_file_name("").join(image)),
             drawn => drawn,
@@ -140,6 +192,19 @@ fn fields_of(bot: file::Bot, path: &Path, on: bool, now: &ZonedDateTime) -> BotF
         mode: bot.mode,
         reports: bot.reports,
         goal: bot.goal,
+    }
+}
+
+fn rules_of(permissions: &Value) -> BotRules {
+    let list = |name: &str| {
+        let rules = permissions.get(name).and_then(Value::as_array);
+        let rules = rules.into_iter().flatten().filter_map(Value::as_str);
+        rules.map(str::to_string).collect()
+    };
+    BotRules {
+        allow: list("allow"),
+        ask: list("ask"),
+        deny: list("deny"),
     }
 }
 

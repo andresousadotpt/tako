@@ -1,3 +1,4 @@
+pub mod change;
 mod trigger;
 
 use std::collections::BTreeMap;
@@ -6,6 +7,7 @@ use std::path::{Component, Path};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use tako_protocol::agent::PermissionMode;
+use tako_protocol::bot::setup::ReadsOthers;
 use tako_protocol::bot::{Face, Reports};
 use tako_protocol::loop_file::{LoopEntry, LoopFields};
 use tako_protocol::repo_or_folder::RepoOrFolder;
@@ -101,12 +103,15 @@ struct BotYaml {
 }
 
 impl Bot {
-    pub fn reads_text_from_others(&self) -> bool {
+    pub fn reads_text_from_others(&self) -> Option<ReadsOthers> {
         let starts_from_outside = matches!(
             self.trigger,
             Trigger::Heartbeat(_) | Trigger::Webhook { .. }
         );
-        starts_from_outside || !self.mcp.is_empty()
+        if starts_from_outside {
+            return Some(ReadsOthers::ItsTrigger);
+        }
+        (!self.mcp.is_empty()).then_some(ReadsOthers::ItsMcpServers)
     }
 }
 
@@ -240,7 +245,7 @@ fn check_mode(bot: &Bot) -> Result<(), String> {
         bot.mode,
         PermissionMode::AutoReview | PermissionMode::FullAccess
     );
-    if acts_without_you && bot.reads_text_from_others() {
+    if acts_without_you && bot.reads_text_from_others().is_some() {
         return Err(format!(
             "This bot reads text from other people, so it can't use {}. Use ask or accept-edits, and allow what it needs under permissions.",
             bot.mode.name()
@@ -277,34 +282,64 @@ fn check_full_path(path: &str) -> Result<(), String> {
 
 pub fn yours(home: &Path) -> Vec<DefinitionFile<Bot>> {
     let mut files = super::your_files(home, &BOTS);
-    refuse_loops_it_cant_run(&mut files, &everywhere(home));
-    refuse_where(&mut files, "knowledge:", |bot| {
-        let mut paths = bot.knowledge.paths.iter();
-        paths.find_map(|path| check_full_path(path).err())
-    });
+    refuse_what_yours_cant_have(home, &mut files);
     files
 }
 
 pub fn in_a_repo(home: &Path, repo: &Path, own: RepoOrFolder) -> Vec<DefinitionFile<Bot>> {
     let mut files = super::repo_files(repo, own, &BOTS);
-    if files.is_empty() {
-        return files;
+    if !files.is_empty() {
+        refuse_what_a_repo_bot_cant_have(home, (repo, own), &mut files);
     }
+    files
+}
+
+pub fn read_as(
+    home: &Path,
+    repo: Option<(&Path, RepoOrFolder)>,
+    path: &Path,
+    text: &str,
+) -> Result<Bot, FileError> {
+    let mut file = [DefinitionFile {
+        name: name::of_file(path),
+        path: path.to_path_buf(),
+        read: parse(path, text),
+    }];
+    match repo {
+        Some(repo) => refuse_what_a_repo_bot_cant_have(home, repo, &mut file),
+        None => refuse_what_yours_cant_have(home, &mut file),
+    }
+    let [file] = file;
+    file.read
+}
+
+fn refuse_what_yours_cant_have(home: &Path, files: &mut [DefinitionFile<Bot>]) {
+    refuse_loops_it_cant_run(files, &everywhere(home));
+    refuse_where(files, "knowledge:", |bot| {
+        let mut paths = bot.knowledge.paths.iter();
+        paths.find_map(|path| check_full_path(path).err())
+    });
+}
+
+fn refuse_what_a_repo_bot_cant_have(
+    home: &Path,
+    (repo, own): (&Path, RepoOrFolder),
+    files: &mut [DefinitionFile<Bot>],
+) {
     let mut loops = everywhere(home);
     come_first(&mut loops, super::repo_files(repo, own, &LOOPS));
-    refuse_loops_it_cant_run(&mut files, &loops);
-    refuse_where(&mut files, "repos:", |bot| {
+    refuse_loops_it_cant_run(files, &loops);
+    refuse_where(files, "repos:", |bot| {
         let why = "A repo bot works in its own repo. Remove repos.";
         (!bot.repos.is_empty()).then(|| why.to_string())
     });
-    refuse_where(&mut files, "knowledge:", |bot| {
+    refuse_where(files, "knowledge:", |bot| {
         let mut paths = bot.knowledge.paths.iter();
         let outside = paths.find(|path| !stays_inside(Path::new(path)))?;
         Some(format!(
             "{outside:?} isn't in the repo. Use a path from the repo's root, like docs/runbooks."
         ))
     });
-    files
 }
 
 pub fn why_no_bot_can_run(name: &str, fields: &LoopFields) -> Option<String> {

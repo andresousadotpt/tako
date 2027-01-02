@@ -14,6 +14,7 @@ use crate::daemon::Daemon;
 use crate::git::{Git, GitError};
 
 const NOT_WAITING: &str = "This fact doesn't wait anymore.";
+const NO_SUCH_FACT: &str = "The bot doesn't know this fact anymore.";
 const NO_SUCH_CHANGE: &str = "This change isn't in the history.";
 const CHANGED_AFTER: &str =
     "The same fact changed again after this. Take the later change back first.";
@@ -81,6 +82,29 @@ impl Review<'_> {
         let fact = memory.waiting_fact(name).ok_or(NOT_WAITING)?;
         memory.remove_waiting(name).map_err(cant_save)?;
         self.save(&memory, &[], Did::Drop, &fact.fields.description)
+    }
+
+    pub fn change(&self, name: &str, description: String, text: String) -> Result<(), String> {
+        let _one_at_a_time = self.daemon.bots().changes_memory();
+        let memory = self.memory();
+        let mut fact = memory.fact(name).ok_or(NO_SUCH_FACT)?;
+        fact.text = text;
+        fact.fields.description = description;
+        fact.fields.source = Source::Chat;
+        fact.fields.from = None;
+        fact.fields.stale = None;
+        let about = fact.fields.description.clone();
+        memory.write(name, &fact).map_err(cant_save)?;
+        self.save(&memory, &[name.to_string()], Did::Change, &about)
+    }
+
+    pub fn forget(&self, name: &str) -> Result<(), String> {
+        let _one_at_a_time = self.daemon.bots().changes_memory();
+        let memory = self.memory();
+        let fact = memory.fact(name).ok_or(NO_SUCH_FACT)?;
+        memory.remove(name).map_err(cant_save)?;
+        let about = &fact.fields.description;
+        self.save(&memory, &[name.to_string()], Did::Forget, about)
     }
 
     pub fn undo(&self, change: &str) -> Result<(), String> {
@@ -357,6 +381,40 @@ mod tests {
             reviewed.review().undo("HEAD"),
             Err(NO_SUCH_CHANGE.to_string())
         );
+    }
+
+    #[test]
+    fn a_fact_that_you_change_is_from_you_and_can_be_forgotten() {
+        let reviewed = Reviewed::with_a_fact();
+        let outside = new_text(EMAILS, "Newsletters too.");
+        reviewed.inbox.make(Source::Outside, outside).unwrap();
+        reviewed
+            .review()
+            .keep(EMAILS, Rewritten::default())
+            .unwrap();
+        let change = |text: &str| {
+            let description = "Which emails to answer".to_string();
+            let review = reviewed.review();
+            review.change(EMAILS, description, text.to_string())
+        };
+        change("Only from people I know.").unwrap();
+        let known = reviewed.review().all().facts.remove(0);
+        assert_eq!(known.text, "Only from people I know.");
+        assert_eq!(known.description, "Which emails to answer");
+        assert_eq!((known.source, known.from), (FactSource::Chat, None));
+        reviewed.review().forget(EMAILS).unwrap();
+        assert_eq!(reviewed.text(), None);
+        let did = [MemoryDid::Forgot, MemoryDid::Changed];
+        let after = reviewed.review().all();
+        let newest: Vec<MemoryDid> = after.changes[..2].iter().map(|one| one.did).collect();
+        assert_eq!(newest, did);
+        assert_eq!(change("All."), Err(NO_SUCH_FACT.to_string()));
+        assert_eq!(
+            reviewed.review().forget("../../settings"),
+            Err(NO_SUCH_FACT.to_string())
+        );
+        reviewed.undo_the_newest().unwrap();
+        assert_eq!(reviewed.text().as_deref(), Some("Only from people I know."));
     }
 
     #[test]

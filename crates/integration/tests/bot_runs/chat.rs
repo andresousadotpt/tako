@@ -1,13 +1,15 @@
 use std::fs;
 
+use serde_json::json;
 use tako_integration::arms::rpc_error;
 use tako_integration::git::git;
-use tako_protocol::bot::{BotRunState, BotSendParams, StartedBy};
+use tako_protocol::bot::{BotAllowParams, BotRunState, BotSendParams, StartedBy};
 use tako_protocol::types::SessionId;
 
-use super::{ABot, DONE, LOADS, START, Setup, id};
+use super::{ABot, DONE, LOADS, REQUESTS, START, Setup, asks, id};
 
 const LOOK: &str = "Look at the upload test first.";
+const SAYS: &str = "    - text: I look at the test.\n";
 const GO: &str = "    - wait_for_file: {home}/go\n";
 
 impl ABot {
@@ -17,6 +19,21 @@ impl ABot {
             text: text.to_string(),
         };
         self.app.send_to_bot(&params).unwrap().run
+    }
+
+    fn chat(&self, run: &SessionId) -> Vec<String> {
+        let arm = self.app.get_session(run).unwrap().arms.remove(0).arm;
+        let updates = self.app.arm_history(&arm).unwrap().updates;
+        let lines = updates.iter().filter_map(|update| {
+            let text = update["content"]["text"].as_str()?;
+            let who = match update["sessionUpdate"].as_str()? {
+                "user_message_chunk" => "you",
+                "agent_message_chunk" => "bot",
+                _ => return None,
+            };
+            Some(format!("{who}: {text}"))
+        });
+        lines.collect()
     }
 
     fn goes(&self) {
@@ -111,6 +128,59 @@ fn a_message_to_a_stuck_bot_is_the_answer() {
 }
 
 #[test]
+fn the_chat_has_your_messages_and_survives_a_restart() {
+    let bot = ABot::with(Setup {
+        steps: &format!("{START}{SAYS}{DONE}"),
+        ..Setup::default()
+    });
+    let first = bot.run_to_its_end();
+    assert_eq!(bot.chat(&first.run), ["bot: I look at the test."]);
+
+    let replay = [
+        ("user", bot.prompt(0)),
+        ("agent", "I look at the test.".to_string()),
+    ];
+    let replay = replay.map(|(who, text)| {
+        json!({
+            "sessionUpdate": format!("{who}_message_chunk"),
+            "content": {"type": "text", "text": text},
+        })
+    });
+    let load = json!([{"expect": {"method": "session/load", "updates": replay, "reply": {}}}]);
+    let loads = LOADS.replace(
+        "    - expect: session/load\n",
+        &format!("    - {}\n", load[0]),
+    );
+    let bot = bot.restarted(&format!("{loads}{DONE}"));
+    assert_eq!(bot.chat(&first.run), ["bot: I look at the test."]);
+
+    bot.hears("Use main.");
+    bot.until(|run| run.state == BotRunState::Done);
+    assert_eq!(
+        bot.chat(&first.run),
+        ["bot: I look at the test.", "you: Use main."]
+    );
+}
+
+#[test]
+fn stop_ends_the_wait_of_a_stuck_bot() {
+    let asks =
+        "    - call_tool: { name: ask, arguments: { question: Which branch? } }\n    - end_turn\n";
+    let bot = ABot::with(Setup {
+        steps: &format!("{START}{asks}"),
+        ..Setup::default()
+    });
+    assert_eq!(bot.run_to_its_end().state, BotRunState::Stuck);
+
+    bot.app.stop_bot(&id()).unwrap();
+
+    let stopped = bot.runs().remove(0);
+    assert_eq!(stopped.state, BotRunState::Stopped);
+    let error = rpc_error(bot.app.stop_bot(&id()));
+    assert_eq!(error.message, "fix-ci isn't working.");
+}
+
+#[test]
 fn a_bot_gets_no_empty_message() {
     let bot = ABot::with(Setup::default());
     let empty = BotSendParams {
@@ -120,4 +190,35 @@ fn a_bot_gets_no_empty_message() {
     let error = rpc_error(bot.app.send_to_bot(&empty));
     assert_eq!(error.message, "Write a message first.");
     assert!(bot.runs().is_empty());
+}
+
+#[test]
+fn what_you_allow_goes_in_the_bots_file_and_a_new_run_can_do_it() {
+    let steps = |answer: &str| format!("{START}{}{DONE}", asks("npm test", answer));
+    let bot = ABot::with(Setup {
+        steps: &steps("reject_once"),
+        agent: REQUESTS,
+        ..Setup::default()
+    });
+    let first = bot.run_to_its_end();
+    let allow = |what: &str| BotAllowParams {
+        run: first.run.clone(),
+        what: vec![what.to_string()],
+    };
+    assert!(bot.app.allow_and_run_bot(&allow("rm -rf /")).is_err());
+    bot.says_as(&Setup {
+        steps: &steps("allow_once"),
+        agent: REQUESTS,
+        ..Setup::default()
+    });
+
+    let second = bot.app.allow_and_run_bot(&allow("npm test")).unwrap().run;
+
+    assert_ne!(second, first.run);
+    let done = bot.until(|run| run.state != BotRunState::Working);
+    assert_eq!(done.state, BotRunState::Done, "{:?}", done.why);
+    assert!(done.refusals.is_empty(), "{:?}", done.refusals);
+    let file = bot.takod.home().join("bots/fix-ci.md");
+    let file = fs::read_to_string(file).unwrap();
+    assert!(file.contains("run(npm test"), "{file}");
 }

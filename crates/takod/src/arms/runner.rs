@@ -1586,6 +1586,9 @@ impl Runner {
         self.flush();
         self.end_process().await;
         self.show_what_it_did(HowItEnded::Stopped, &TurnLines::default());
+        if kind == StopKind::BotRunEnds {
+            self.daemon.arms().keep_history(&self.spec.arm);
+        }
         if kind == StopKind::Quit {
             forget_arm(&self.daemon, &self.spec.arm);
         } else {

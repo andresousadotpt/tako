@@ -420,6 +420,30 @@ impl Connection {
                 id,
                 bot_methods::set_on(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::BOT_ADD => self.reply_later(
+                id,
+                bot_methods::add(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::BOT_SAVE => self.reply_later(
+                id,
+                bot_methods::save(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::BOT_SET_FACE => self.reply_later(
+                id,
+                bot_methods::set_face(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::BOT_DELETE => self.reply_later(
+                id,
+                bot_methods::delete(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::BOT_MEMORY_CHANGE => self.reply_later(
+                id,
+                bot_memory_methods::change_fact(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::BOT_MEMORY_FORGET => self.reply_later(
+                id,
+                bot_memory_methods::forget_fact(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::BOT_RUNS => self.reply(id, bot_methods::runs(&self.daemon, params)),
             method::BOT_MEMORY_LIST => self.reply_later(
                 id,

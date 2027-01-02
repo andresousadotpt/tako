@@ -76,6 +76,27 @@ pub async fn drop(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, R
     change(&daemon, bot, move |review| review.drop(&fact)).await
 }
 
+pub async fn change_fact(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
+    let bot: BotId = field(params.as_ref(), "bot")?;
+    let fact: String = field(params.as_ref(), "fact")?;
+    let description: String = field(params.as_ref(), "description")?;
+    let text: String = field(params.as_ref(), "text")?;
+    let known_values = daemon.secret_values();
+    let description = limits::description(&description, &known_values);
+    let description = description.map_err(RpcError::invalid_request)?;
+    let text = limits::text(&text, &known_values).map_err(RpcError::invalid_request)?;
+    change(&daemon, bot, move |review| {
+        review.change(&fact, description, text)
+    })
+    .await
+}
+
+pub async fn forget_fact(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
+    let bot: BotId = field(params.as_ref(), "bot")?;
+    let fact: String = field(params.as_ref(), "fact")?;
+    change(&daemon, bot, move |review| review.forget(&fact)).await
+}
+
 pub async fn undo(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
     let bot: BotId = field(params.as_ref(), "bot")?;
     let wanted: String = field(params.as_ref(), "change")?;

@@ -1,19 +1,29 @@
+pub mod setup;
+
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use self::setup::{BotKnowledge, BotRules, ReadsOthers};
 use crate::agent::PermissionMode;
 use crate::client::{CallError, Client};
-use crate::method;
+use crate::pull_request::PullRequestEnd;
 use crate::schedule::Late;
 use crate::storage::{FileError, RepoId};
 use crate::types::{Empty, SessionId};
+use crate::{file_name, method};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct BotId {
     pub repo: Option<RepoId>,
     pub name: String,
+}
+
+impl BotId {
+    pub fn shown_name(&self) -> String {
+        file_name::in_words(&self.name)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,13 +42,14 @@ pub struct Bot {
     pub waits_in_line: bool,
     pub paused: Option<String>,
     pub cant_check: Option<CantCheck>,
+    pub missing_server: Option<String>,
     pub webhook: Option<BotWebhook>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BotContent {
-    Fields(BotFields),
+    Fields(Box<BotFields>),
     Error(FileError),
 }
 
@@ -49,6 +60,13 @@ pub struct BotFields {
     pub mode: PermissionMode,
     pub reports: Option<Reports>,
     pub goal: String,
+    pub repos: Vec<String>,
+    pub loop_name: Option<String>,
+    pub knowledge: BotKnowledge,
+    pub mcp: Vec<String>,
+    pub permissions: BotRules,
+    pub reads_others: Option<ReadsOthers>,
+    pub hash: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -346,7 +364,15 @@ pub struct BotWork {
     pub folder: PathBuf,
     pub branch: Option<String>,
     pub commit: Option<String>,
+    pub changes: Option<BotChanges>,
     pub pull_request: Option<String>,
+    pub pull_request_ended: Option<PullRequestEnd>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotChanges {
+    pub commits: usize,
+    pub files: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -370,7 +396,7 @@ impl Client {
     }
 
     pub fn allow_and_run_bot(&self, params: &BotAllowParams) -> Result<BotStarted, CallError> {
-        self.call_with(method::BOT_ALLOW_AND_RUN, params)
+        self.call_as_app(method::BOT_ALLOW_AND_RUN, params)
     }
 
     pub fn answer_bot(&self, answer: &BotAnswerParams) -> Result<Empty, CallError> {
@@ -395,6 +421,10 @@ impl Client {
 
     pub fn set_bot_on(&self, params: &BotSetOnParams) -> Result<Empty, CallError> {
         self.call_as_app(method::BOT_SET_ON, params)
+    }
+
+    pub fn delete_bot(&self, bot: &BotId) -> Result<Empty, CallError> {
+        self.call_as_app(method::BOT_DELETE, &BotParams { bot: bot.clone() })
     }
 
     pub fn stop_bot(&self, bot: &BotId) -> Result<Empty, CallError> {

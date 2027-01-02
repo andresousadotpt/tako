@@ -78,7 +78,7 @@ fn a_bot_with_only_a_name_starts_when_you_chat_with_it() {
     assert_eq!(bot.face, Face::Initials);
     assert!(bot.knowledge.library);
     assert!(!bot.knowledge.notes);
-    assert!(!bot.reads_text_from_others());
+    assert_eq!(bot.reads_text_from_others(), None);
 }
 
 #[test]

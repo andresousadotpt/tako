@@ -10,7 +10,7 @@ use tako_protocol::index::DocsSearchParams;
 
 use super::{ABot, DONE, FAKE_AGENT, LOADS, LOG, POLL, REQUESTS, START, Setup, id, requests_in};
 
-const FACT: &str = "uploads-race-with-the-timer";
+pub const FACT: &str = "uploads-race-with-the-timer";
 const ASKS: &str = "    - call_tool: { name: ask, arguments: { question: Which branch?, choices: [main, release] } }\n    - end_turn\n";
 
 const MODES: &str =
@@ -18,7 +18,7 @@ const MODES: &str =
 const OPTIONS: &str = "configOptions: [{ id: mode, name: Mode, type: select, currentValue: write, options: [{ value: plan, name: Plan }, { value: write, name: Write }] }]";
 const IN_A_MODE: &str = "    - expect: { method: initialize, reply: { agentCapabilities: { mcpCapabilities: { http: true } } } }\n    - expect: { method: session/new, reply: { configOptions: [{ id: mode, name: Mode, type: select, currentValue: write, options: [{ value: plan, name: Plan }, { value: write, name: Write }] }] } }\n    - expect: { method: session/set_config_option, params: { configId: mode, value: write } }\n    - expect: session/prompt\n";
 
-fn remembers(says: &str) -> String {
+pub fn remembers(says: &str) -> String {
     format!(
         "    - call_tool: {{ name: memory_remember, arguments: {{ type: project, description: Uploads race with the timer, text: Mock the clock in upload tests. }}, says: {} }}\n",
         json!(says)
@@ -65,7 +65,7 @@ impl ABot {
         }
     }
 
-    fn memory_now(&self) -> BotMemory {
+    pub fn memory_now(&self) -> BotMemory {
         let bot = Some(id());
         self.app.bot_memory(&BotMemoryParams { bot }).unwrap()
     }

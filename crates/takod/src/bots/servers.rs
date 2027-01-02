@@ -11,14 +11,23 @@ use crate::acp::client::SignInRequest;
 use crate::arms::runner::{ArmSpec, BotSpec};
 use crate::daemon::Daemon;
 use crate::mcp::entry::TakoSetup;
+use crate::mcp::list::Source;
 use crate::mcp::sign_in::server_in;
 use crate::mcp::{list, yours};
 use crate::session_methods::in_background;
 
 pub async fn first_missing(daemon: &Daemon, run: &SessionId, wanted: &[String]) -> Option<String> {
     let sources = yours::sources(daemon, Some(run));
-    let listed = in_background(move || list::read_all(&sources).servers).await;
-    let listed = listed.unwrap_or_default();
+    let wanted = wanted.to_vec();
+    let looked = in_background(move || first_missing_in(&sources, &wanted)).await;
+    looked.ok().flatten()
+}
+
+pub fn first_missing_in(sources: &[Source], wanted: &[String]) -> Option<String> {
+    if wanted.is_empty() {
+        return None;
+    }
+    let listed = list::read_all(sources).servers;
     let is_listed = |name: &&String| listed.iter().any(|server| server.name == **name);
     wanted.iter().find(|name| !is_listed(name)).cloned()
 }

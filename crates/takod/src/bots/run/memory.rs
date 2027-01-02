@@ -1,8 +1,11 @@
 use std::sync::Arc;
 
+use serde_json::Value;
+use tako_protocol::arm::ArmId;
 use tako_protocol::bot::BotId;
 use tako_protocol::types::SessionId;
 
+use super::prompt::is_takos_message;
 use crate::arms::runner::ArmSpec;
 use crate::bots::memory::change::NewFact;
 use crate::bots::memory::{Change, Changer, FactType, Memory, Origin, episode, origin};
@@ -18,7 +21,7 @@ pub fn at_the_start(daemon: &Daemon, bot: &BotId) -> String {
     tako_redact::redact(&index, &daemon.secret_values())
 }
 
-pub fn uses(daemon: &Daemon, spec: &ArmSpec, call: &serde_json::Value) {
+pub fn uses(daemon: &Daemon, spec: &ArmSpec, call: &Value) {
     let file = daemon.session_file(&spec.session).ok();
     let record = file.and_then(|file| file.bot);
     if record.is_none_or(|record| record.outside.is_some()) {
@@ -61,6 +64,24 @@ pub async fn save_the_run(daemon: &Arc<Daemon>, run: &SessionId) {
     if let Ok(Err(error)) = saved.await {
         tracing::warn!(%error, "can't save a bot's run in its memory");
     }
+}
+
+pub fn without_takos_messages(daemon: &Daemon, arm: &ArmId, mut thread: Vec<Value>) -> Vec<Value> {
+    let session = daemon.session_of(arm);
+    if session.is_some_and(|session| daemon.is_a_bots(&session)) {
+        thread.retain(|update| !is_takos_message(update));
+    }
+    thread
+}
+
+pub async fn thread_from_before(daemon: &Arc<Daemon>, arm: &ArmId) -> Option<Vec<Value>> {
+    let session = daemon.session_of(arm)?;
+    let file = daemon.session_file(&session).ok()?;
+    record::own_arm(&file).filter(|own| own.arm == *arm)?;
+    let record = file.bot?;
+    let memory = Memory::of(&daemon.config().home, &record.bot);
+    let reading = tokio::task::spawn_blocking(move || memory.episode(&record.run));
+    Some(episode::as_a_thread(&reading.await.ok()??))
 }
 
 fn write_the_run(daemon: &Daemon, run: &SessionId) -> std::io::Result<()> {

@@ -40,6 +40,23 @@ pub fn head(git: &Git, worktree: &Path) -> Result<String, GitError> {
     git.read_line(worktree, &["rev-parse", "HEAD"])
 }
 
+pub fn count_since(git: &Git, worktree: &Path, base: &str) -> Result<(usize, usize), GitError> {
+    let since = format!("{base}..HEAD");
+    let commits = git.read(worktree, &["rev-list", &since, "--"])?;
+    let files = [
+        "diff",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        base,
+        "HEAD",
+        "--",
+    ];
+    let files = git.read(worktree, &files)?;
+    let ends = |listed: &[u8], end: u8| listed.iter().filter(|byte| **byte == end).count();
+    Ok((ends(&commits, b'\n'), ends(&files, 0)))
+}
+
 pub fn branch(git: &Git, worktree: &Path) -> Result<Option<String>, GitError> {
     let lines = git.read_lines(worktree, &["symbolic-ref", "--quiet", "HEAD"])?;
     Ok(lines
@@ -76,6 +93,20 @@ mod tests {
             repo.git(&["show", "--format=", "--name-status", "HEAD"]),
             "M\tREADME.md\nD\told.txt\nA\tsrc/new.txt"
         );
+    }
+
+    #[test]
+    fn counts_the_commits_and_the_files_since_the_base() {
+        let repo = TestRepo::with_your_name();
+        let base = repo.git(&["rev-parse", "HEAD"]);
+        let count = || count_since(&test_repo::git(), repo.path(), &base).unwrap();
+        assert_eq!(count(), (0, 0));
+        repo.write("src/new.txt", "new\n");
+        repo.write("with space.txt", "new\n");
+        repo.commit("Second");
+        repo.write("src/new.txt", "newer\n");
+        repo.commit("Third");
+        assert_eq!(count(), (2, 2));
     }
 
     #[test]

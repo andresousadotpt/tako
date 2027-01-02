@@ -8,6 +8,15 @@ use crate::arm::{ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, Sessio
 use crate::arm_file::{ArmFileList, ArmFileListParams, ArmSetOffParams};
 use crate::ask::{ErrorAskParams, ErrorAskResult};
 use crate::blank::TaskBlankParams;
+use crate::bot::setup::{
+    BotAddParams, BotAdded, BotSaveParams, BotSaved, BotSetFaceParams, ChangeFactParams,
+    ForgetFactParams,
+};
+use crate::bot::{
+    BotAllowParams, BotAnswerParams, BotId, BotList, BotMemory, BotMemoryParams, BotRuns,
+    BotSendParams, BotSetOnParams, BotStarted, DropFactParams, KeepFactParams, SandboxCheck,
+    UndoMemoryParams,
+};
 use crate::business_knowledge::{
     KeepRuleParams, KeepRuleResult, KeptRules, RuleInAPromptParams, RuleInAPromptResult,
 };
@@ -180,6 +189,25 @@ pub trait Takod: Send + Sync {
         &self,
         params: &PracticeOpenDrillParams,
     ) -> Result<PracticeOpenDrillResult, CallError>;
+    fn list_bots(&self) -> Result<BotList, CallError>;
+    fn run_bot(&self, bot: &BotId) -> Result<BotStarted, CallError>;
+    fn send_to_bot(&self, params: &BotSendParams) -> Result<BotStarted, CallError>;
+    fn allow_and_run_bot(&self, params: &BotAllowParams) -> Result<BotStarted, CallError>;
+    fn answer_bot(&self, params: &BotAnswerParams) -> Result<Empty, CallError>;
+    fn stop_bot(&self, bot: &BotId) -> Result<Empty, CallError>;
+    fn set_bot_on(&self, params: &BotSetOnParams) -> Result<Empty, CallError>;
+    fn bot_runs(&self, bot: &BotId) -> Result<BotRuns, CallError>;
+    fn bot_memory(&self, params: &BotMemoryParams) -> Result<BotMemory, CallError>;
+    fn keep_bot_fact(&self, params: &KeepFactParams) -> Result<Empty, CallError>;
+    fn drop_bot_fact(&self, params: &DropFactParams) -> Result<Empty, CallError>;
+    fn undo_bot_memory(&self, params: &UndoMemoryParams) -> Result<Empty, CallError>;
+    fn change_bot_fact(&self, params: &ChangeFactParams) -> Result<Empty, CallError>;
+    fn forget_bot_fact(&self, params: &ForgetFactParams) -> Result<Empty, CallError>;
+    fn add_bot(&self, params: &BotAddParams) -> Result<BotAdded, CallError>;
+    fn save_bot(&self, params: &BotSaveParams) -> Result<BotSaved, CallError>;
+    fn set_bot_face(&self, params: &BotSetFaceParams) -> Result<BotSaved, CallError>;
+    fn delete_bot(&self, bot: &BotId) -> Result<Empty, CallError>;
+    fn check_sandbox(&self) -> Result<SandboxCheck, CallError>;
     fn list_schedules(&self) -> Result<ScheduleList, CallError>;
     fn list_schedule_runs(&self, params: &ScheduleParams) -> Result<ScheduleRuns, CallError>;
     fn read_schedule_log(&self, params: &ScheduleRunParams) -> Result<ScheduleLog, CallError>;
@@ -647,6 +675,82 @@ impl Takod for Client {
         params: &PracticeOpenDrillParams,
     ) -> Result<PracticeOpenDrillResult, CallError> {
         Client::practice_open_drill(self, params)
+    }
+
+    fn list_bots(&self) -> Result<BotList, CallError> {
+        Client::list_bots(self)
+    }
+
+    fn run_bot(&self, bot: &BotId) -> Result<BotStarted, CallError> {
+        Client::run_bot(self, bot)
+    }
+
+    fn send_to_bot(&self, params: &BotSendParams) -> Result<BotStarted, CallError> {
+        Client::send_to_bot(self, params)
+    }
+
+    fn allow_and_run_bot(&self, params: &BotAllowParams) -> Result<BotStarted, CallError> {
+        Client::allow_and_run_bot(self, params)
+    }
+
+    fn answer_bot(&self, params: &BotAnswerParams) -> Result<Empty, CallError> {
+        Client::answer_bot(self, params)
+    }
+
+    fn stop_bot(&self, bot: &BotId) -> Result<Empty, CallError> {
+        Client::stop_bot(self, bot)
+    }
+
+    fn set_bot_on(&self, params: &BotSetOnParams) -> Result<Empty, CallError> {
+        Client::set_bot_on(self, params)
+    }
+
+    fn bot_runs(&self, bot: &BotId) -> Result<BotRuns, CallError> {
+        Client::bot_runs(self, bot)
+    }
+
+    fn bot_memory(&self, params: &BotMemoryParams) -> Result<BotMemory, CallError> {
+        Client::bot_memory(self, params)
+    }
+
+    fn keep_bot_fact(&self, params: &KeepFactParams) -> Result<Empty, CallError> {
+        Client::keep_bot_fact(self, params)
+    }
+
+    fn drop_bot_fact(&self, params: &DropFactParams) -> Result<Empty, CallError> {
+        Client::drop_bot_fact(self, params)
+    }
+
+    fn undo_bot_memory(&self, params: &UndoMemoryParams) -> Result<Empty, CallError> {
+        Client::undo_bot_memory(self, params)
+    }
+
+    fn change_bot_fact(&self, params: &ChangeFactParams) -> Result<Empty, CallError> {
+        Client::change_bot_fact(self, params)
+    }
+
+    fn forget_bot_fact(&self, params: &ForgetFactParams) -> Result<Empty, CallError> {
+        Client::forget_bot_fact(self, params)
+    }
+
+    fn add_bot(&self, params: &BotAddParams) -> Result<BotAdded, CallError> {
+        Client::add_bot(self, params)
+    }
+
+    fn save_bot(&self, params: &BotSaveParams) -> Result<BotSaved, CallError> {
+        Client::save_bot(self, params)
+    }
+
+    fn set_bot_face(&self, params: &BotSetFaceParams) -> Result<BotSaved, CallError> {
+        Client::set_bot_face(self, params)
+    }
+
+    fn delete_bot(&self, bot: &BotId) -> Result<Empty, CallError> {
+        Client::delete_bot(self, bot)
+    }
+
+    fn check_sandbox(&self) -> Result<SandboxCheck, CallError> {
+        Client::check_sandbox(self)
     }
 
     fn list_schedules(&self) -> Result<ScheduleList, CallError> {

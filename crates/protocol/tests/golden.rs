@@ -28,13 +28,17 @@ use tako_protocol::arm_file::{
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
 use tako_protocol::blank::{Blank, BlankCheck, BlankReply, BlankState, TaskBlankParams, Versions};
+use tako_protocol::bot::setup::{
+    BotAddParams, BotAdded, BotChange, BotKnowledge, BotPlace, BotRules, BotSaveParams, BotSaved,
+    BotSetFaceParams, ChangeFactParams, ForgetFactParams, NewTrigger, ReadsOthers,
+};
 use tako_protocol::bot::{
-    Bot, BotAllowParams, BotAnswerParams, BotContent, BotFields, BotId, BotList, BotMemory,
-    BotMemoryParams, BotParams, BotQuestion, BotRun, BotRunState, BotRuns, BotSendParams,
-    BotSetOnParams, BotStarted, BotTrigger, BotWebhook, BotWork, BotsToReview, CantCheck,
-    ConfigChange, DropFactParams, Face, FactSource, GitHubEvent, KeepFactParams, KnownFact,
-    MemoryChange, MemoryDid, PullRequestChange, PullRequestHead, Refusal, Reports, SandboxCheck,
-    StartedBy, UndoMemoryParams, WaitingChange, WaitingFact,
+    Bot, BotAllowParams, BotAnswerParams, BotChanges, BotContent, BotFields, BotId, BotList,
+    BotMemory, BotMemoryParams, BotParams, BotQuestion, BotRun, BotRunState, BotRuns,
+    BotSendParams, BotSetOnParams, BotStarted, BotTrigger, BotWebhook, BotWork, BotsToReview,
+    CantCheck, ConfigChange, DropFactParams, Face, FactSource, GitHubEvent, KeepFactParams,
+    KnownFact, MemoryChange, MemoryDid, PullRequestChange, PullRequestHead, Refusal, Reports,
+    SandboxCheck, StartedBy, UndoMemoryParams, WaitingChange, WaitingFact,
 };
 use tako_protocol::business_knowledge::{
     KeepRuleParams, KeepRuleResult, KeptRules, KeptRulesParams, RuleInAPromptParams,
@@ -7155,6 +7159,86 @@ fn bot_messages() -> Vec<(&'static str, String)> {
                 })),
             ),
         ),
+        (
+            "bot-add-request",
+            request(
+                method::BOT_ADD,
+                Some(value(BotAddParams {
+                    name: "pr-watcher".to_string(),
+                    goal: "Watch my open PRs until each one is merged.".to_string(),
+                    trigger: NewTrigger::YourPullRequests {
+                        every: "1m".to_string(),
+                    },
+                    place: BotPlace::You {
+                        repo: Some("~/repos/api".to_string()),
+                    },
+                })),
+            ),
+        ),
+        (
+            "bot-add-in-a-repo-request",
+            request(
+                method::BOT_ADD,
+                Some(value(BotAddParams {
+                    name: "fix-ci".to_string(),
+                    goal: "Fix the build when it breaks.".to_string(),
+                    trigger: NewTrigger::Webhook {
+                        events: vec!["check_run".to_string()],
+                    },
+                    place: BotPlace::Repo {
+                        folder: PathBuf::from("/Users/example/repos/api"),
+                    },
+                })),
+            ),
+        ),
+        ("bot-add-result", result(BotAdded { bot: pr_watcher() })),
+        (
+            "bot-save-request",
+            request(method::BOT_SAVE, Some(value(bot_saves()))),
+        ),
+        (
+            "bot-save-result",
+            result(BotSaved {
+                hash: "9f2c4e1b7a3d5c6e".to_string(),
+            }),
+        ),
+        (
+            "bot-set-face-request",
+            request(
+                method::BOT_SET_FACE,
+                Some(value(BotSetFaceParams {
+                    bot: pr_watcher(),
+                    hash: "9f2c4e1b7a3d5c6e".to_string(),
+                    png: "iVBORw0KGgo=".to_string(),
+                })),
+            ),
+        ),
+        (
+            "bot-delete-request",
+            request(method::BOT_DELETE, Some(bot())),
+        ),
+        (
+            "bot-memory-change-request",
+            request(
+                method::BOT_MEMORY_CHANGE,
+                Some(value(ChangeFactParams {
+                    bot: pr_watcher(),
+                    fact: "which-branch".to_string(),
+                    description: "Which branch to use".to_string(),
+                    text: "main".to_string(),
+                })),
+            ),
+        ),
+        (
+            "bot-memory-forget-request",
+            request(
+                method::BOT_MEMORY_FORGET,
+                Some(value(ForgetFactParams {
+                    bot: pr_watcher(),
+                    fact: "which-branch".to_string(),
+                })),
+            ),
+        ),
         ("bot-runs-request", request(method::BOT_RUNS, Some(bot()))),
         ("bot-runs-result", result(bot_runs())),
         (
@@ -7325,7 +7409,12 @@ fn done_bot_run() -> BotRun {
             folder: PathBuf::from("/Users/example/.tako/worktrees/r1/fix-ci/claude-1"),
             branch: Some("tako/fix-ci/2026-12-18-0900".to_string()),
             commit: Some("1a2b3c4d".to_string()),
+            changes: Some(BotChanges {
+                commits: 1,
+                files: 3,
+            }),
             pull_request: Some("https://github.com/acme/api/pull/12".to_string()),
+            pull_request_ended: Some(PullRequestEnd::Merged),
         }),
     }
 }
@@ -7400,6 +7489,41 @@ fn bot_runs() -> BotRuns {
     }
 }
 
+fn pr_watcher() -> BotId {
+    BotId {
+        repo: None,
+        name: "pr-watcher".to_string(),
+    }
+}
+
+fn bot_saves() -> Vec<BotSaveParams> {
+    let changes = [
+        BotChange::Goal("Watch my open PRs.".to_string()),
+        BotChange::Face(Face::Cat),
+        BotChange::Trigger(NewTrigger::You),
+        BotChange::Trigger(NewTrigger::Cron {
+            cron: "0 8 * * *".to_string(),
+        }),
+        BotChange::Trigger(NewTrigger::Command {
+            run: "./status.sh".to_string(),
+            every: "5m".to_string(),
+        }),
+        BotChange::Repos(vec!["~/repos/api".to_string()]),
+        BotChange::Loop(None),
+        BotChange::Knowledge(BotKnowledge::default()),
+        BotChange::Mcp(vec!["sentry".to_string()]),
+        BotChange::Mode(PermissionMode::AcceptEdits),
+        BotChange::Permissions(BotRules::default()),
+        BotChange::Reports(Some(Reports::Tako)),
+    ];
+    let save = |change| BotSaveParams {
+        bot: pr_watcher(),
+        hash: "9f2c4e1b7a3d5c6e".to_string(),
+        change,
+    };
+    changes.into_iter().map(save).collect()
+}
+
 fn bot_list() -> BotList {
     let bots = [
         (
@@ -7438,13 +7562,28 @@ fn bot_list() -> BotList {
             name: name.to_string(),
         },
         path: PathBuf::from(format!("/Users/example/.tako/bots/{name}.md")),
-        content: BotContent::Fields(BotFields {
+        content: BotContent::Fields(Box::new(BotFields {
             face: Face::Image(PathBuf::from("/Users/example/.tako/bots/faces/me.png")),
             trigger,
             mode: PermissionMode::Ask,
             reports: Some(Reports::Notification),
             goal: "Watch my open PRs until each one is merged.".to_string(),
-        }),
+            repos: vec!["~/repos/api".to_string()],
+            loop_name: Some("ship".to_string()),
+            knowledge: BotKnowledge {
+                library: true,
+                notes: false,
+                paths: vec!["~/docs".to_string()],
+            },
+            mcp: vec!["sentry".to_string()],
+            permissions: BotRules {
+                allow: vec!["run(npm test)".to_string()],
+                ask: Vec::new(),
+                deny: vec!["read(.env)".to_string()],
+            },
+            reads_others: Some(ReadsOthers::ItsTrigger),
+            hash: "9f2c4e1b7a3d5c6e".to_string(),
+        })),
         on: repo.is_none(),
         newest: (name == "pr-watcher").then(|| BotRun {
             started_by: StartedBy::Message {
@@ -7458,6 +7597,7 @@ fn bot_list() -> BotList {
             why: "You aren't signed in to github.com.".to_string(),
             last: Some("2026-12-18T10:00:00Z".to_string()),
         }),
+        missing_server: (name == "deploy-status").then(|| "sentry".to_string()),
         webhook: (name == "issue-triage").then(|| BotWebhook {
             url: "http://127.0.0.1:47130/github/9f2c4e1b7a3d5c6e".to_string(),
             secret: "bot-webhook-9f2c4e1b7a3d5c6e".to_string(),
@@ -7483,6 +7623,7 @@ fn bot_list() -> BotList {
         waits_in_line: false,
         paused: None,
         cant_check: None,
+        missing_server: None,
         webhook: None,
     };
     BotList {

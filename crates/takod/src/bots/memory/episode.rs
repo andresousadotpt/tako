@@ -2,7 +2,7 @@ use std::io;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tako_protocol::bot::BotRunState;
 
 use crate::bots::record::BotRecord;
@@ -12,6 +12,7 @@ const MOST_LETTERS: usize = 100_000;
 const MESSAGE: &str = "agent_message_chunk";
 const TOOL_CALL: &str = "tool_call";
 const CUT: &str = "…";
+const WHAT_IT_DID: &str = "What it did and said";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Fields {
@@ -48,7 +49,7 @@ pub fn text(run: &BotRecord, thread: &[Value]) -> io::Result<String> {
         ("Question", question),
         ("Why it ended", run.why.clone()),
         ("What tako refused", some_text(refusals.join("\n"))),
-        ("What it did and said", some_text(said(thread))),
+        (WHAT_IT_DID, some_text(said(thread))),
     ];
     let sections: String = sections
         .into_iter()
@@ -59,6 +60,18 @@ pub fn text(run: &BotRecord, thread: &[Value]) -> io::Result<String> {
         run.run,
         ended(run.state)
     ))
+}
+
+pub fn as_a_thread(episode: &str) -> Vec<Value> {
+    let heading = format!("\n## {WHAT_IT_DID}\n\n");
+    let did = episode.split_once(&heading);
+    let messages = did.map(|(_, did)| {
+        json!({
+            "sessionUpdate": MESSAGE,
+            "content": {"type": "text", "text": did.trim_end()},
+        })
+    });
+    messages.into_iter().collect()
 }
 
 fn some_text(text: String) -> Option<String> {
@@ -109,8 +122,6 @@ fn last_letters(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
     use crate::bots::record::tests::record;
 
@@ -136,6 +147,20 @@ mod tests {
             text(&run, &thread).unwrap(),
             "---\ncreated: \"2026-12-31\"\n---\n\n# Run 2026-12-31-0900\n\nEnded with a report.\n\n## Report\n\nFixed the flaky test.\n\n## What it did and said\n\nI look at the test.\n\n- Read upload.rs\n\nIt races.\n"
         );
+    }
+
+    #[test]
+    fn a_run_from_before_shows_what_it_did_as_one_message() {
+        let thread = [
+            json!({"sessionUpdate": TOOL_CALL, "title": "Read upload.rs"}),
+            said_now("It races."),
+        ];
+        let episode = text(&record(), &thread).unwrap();
+        assert_eq!(
+            as_a_thread(&episode),
+            [said_now("- Read upload.rs\n\nIt races.")]
+        );
+        assert!(as_a_thread(&text(&record(), &[]).unwrap()).is_empty());
     }
 
     #[test]

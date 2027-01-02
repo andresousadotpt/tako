@@ -14,6 +14,15 @@ use tako_protocol::arm::{
 use tako_protocol::arm_file::{ArmFileList, ArmFileListParams, ArmSetOffParams};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
 use tako_protocol::blank::TaskBlankParams;
+use tako_protocol::bot::setup::{
+    BotAddParams, BotAdded, BotSaveParams, BotSaved, BotSetFaceParams, ChangeFactParams,
+    ForgetFactParams,
+};
+use tako_protocol::bot::{
+    BotAllowParams, BotAnswerParams, BotId, BotList, BotMemory, BotMemoryParams, BotRuns,
+    BotSendParams, BotSetOnParams, BotStarted, DropFactParams, KeepFactParams, SandboxCheck,
+    UndoMemoryParams,
+};
 use tako_protocol::business_knowledge::{
     KeepRuleParams, KeepRuleResult, KeptRules, RuleInAPromptParams, RuleInAPromptResult,
 };
@@ -832,6 +841,115 @@ impl Takod for FakeTakod {
                 "practice item",
                 &params.item.name,
             )))
+        })
+    }
+
+    fn list_bots(&self) -> Result<BotList, CallError> {
+        self.answer(method::BOT_LIST, Value::Null, || Ok(BotList::default()))
+    }
+
+    fn run_bot(&self, bot: &BotId) -> Result<BotStarted, CallError> {
+        self.answer(method::BOT_RUN, json!({ "bot": bot }), || {
+            Ok(BotStarted {
+                run: SessionId("bot-run".to_string()),
+            })
+        })
+    }
+
+    fn send_to_bot(&self, params: &BotSendParams) -> Result<BotStarted, CallError> {
+        self.answer(method::BOT_SEND, json!(params), || {
+            Ok(BotStarted {
+                run: SessionId("bot-run".to_string()),
+            })
+        })
+    }
+
+    fn allow_and_run_bot(&self, params: &BotAllowParams) -> Result<BotStarted, CallError> {
+        self.answer(method::BOT_ALLOW_AND_RUN, json!(params), || {
+            Ok(BotStarted {
+                run: SessionId("bot-run".to_string()),
+            })
+        })
+    }
+
+    fn answer_bot(&self, params: &BotAnswerParams) -> Result<Empty, CallError> {
+        self.answer(method::BOT_ANSWER, json!(params), || Ok(Empty {}))
+    }
+
+    fn stop_bot(&self, bot: &BotId) -> Result<Empty, CallError> {
+        self.answer(method::BOT_STOP, json!({ "bot": bot }), || Ok(Empty {}))
+    }
+
+    fn set_bot_on(&self, params: &BotSetOnParams) -> Result<Empty, CallError> {
+        self.answer(method::BOT_SET_ON, json!(params), || Ok(Empty {}))
+    }
+
+    fn bot_runs(&self, bot: &BotId) -> Result<BotRuns, CallError> {
+        self.answer(method::BOT_RUNS, json!({ "bot": bot }), || {
+            Ok(BotRuns::default())
+        })
+    }
+
+    fn bot_memory(&self, params: &BotMemoryParams) -> Result<BotMemory, CallError> {
+        self.answer(method::BOT_MEMORY_LIST, json!(params), || {
+            Ok(BotMemory::default())
+        })
+    }
+
+    fn keep_bot_fact(&self, params: &KeepFactParams) -> Result<Empty, CallError> {
+        self.answer(method::BOT_MEMORY_KEEP, json!(params), || Ok(Empty {}))
+    }
+
+    fn drop_bot_fact(&self, params: &DropFactParams) -> Result<Empty, CallError> {
+        self.answer(method::BOT_MEMORY_DROP, json!(params), || Ok(Empty {}))
+    }
+
+    fn undo_bot_memory(&self, params: &UndoMemoryParams) -> Result<Empty, CallError> {
+        self.answer(method::BOT_MEMORY_UNDO, json!(params), || Ok(Empty {}))
+    }
+
+    fn change_bot_fact(&self, params: &ChangeFactParams) -> Result<Empty, CallError> {
+        self.answer(method::BOT_MEMORY_CHANGE, json!(params), || Ok(Empty {}))
+    }
+
+    fn forget_bot_fact(&self, params: &ForgetFactParams) -> Result<Empty, CallError> {
+        self.answer(method::BOT_MEMORY_FORGET, json!(params), || Ok(Empty {}))
+    }
+
+    fn add_bot(&self, params: &BotAddParams) -> Result<BotAdded, CallError> {
+        self.answer(method::BOT_ADD, json!(params), || {
+            Ok(BotAdded {
+                bot: BotId {
+                    repo: None,
+                    name: params.name.clone(),
+                },
+            })
+        })
+    }
+
+    fn save_bot(&self, params: &BotSaveParams) -> Result<BotSaved, CallError> {
+        self.answer(method::BOT_SAVE, json!(params), || {
+            Ok(BotSaved {
+                hash: "saved".to_string(),
+            })
+        })
+    }
+
+    fn set_bot_face(&self, params: &BotSetFaceParams) -> Result<BotSaved, CallError> {
+        self.answer(method::BOT_SET_FACE, json!(params), || {
+            Ok(BotSaved {
+                hash: "saved".to_string(),
+            })
+        })
+    }
+
+    fn delete_bot(&self, bot: &BotId) -> Result<Empty, CallError> {
+        self.answer(method::BOT_DELETE, json!({ "bot": bot }), || Ok(Empty {}))
+    }
+
+    fn check_sandbox(&self) -> Result<SandboxCheck, CallError> {
+        self.answer(method::SANDBOX_CHECK, Value::Null, || {
+            Ok(SandboxCheck::Ready)
         })
     }
 

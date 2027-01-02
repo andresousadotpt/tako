@@ -67,7 +67,7 @@ use crate::loops::prompt::your_words;
 use crate::sessions::file::SessionFile;
 use crate::sessions::state::{self, States};
 
-const YOUR_MESSAGE: &str = "user_message_chunk";
+pub const YOUR_MESSAGE: &str = "user_message_chunk";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopKind {
@@ -220,6 +220,18 @@ impl Arms {
             queue: retry.into_iter().chain(queue).collect(),
             lets_others_go_on: registry.forget_prompts(&entry.agent, arm),
         })
+    }
+
+    pub fn keep_history(&self, arm: &ArmId) {
+        let mut registry = self.registry();
+        let Registry { arms, kept, .. } = &mut *registry;
+        if let Some(entry) = arms.get_mut(arm) {
+            let thread = Kept {
+                session: entry.session.clone(),
+                history: std::mem::take(&mut entry.history),
+            };
+            kept.insert(arm.clone(), thread);
+        }
     }
 
     pub fn forget_history(&self, arm: &ArmId) {
@@ -934,6 +946,18 @@ mod tests {
             arms.history(&arm).unwrap(),
             [json!("Add a test"), json!("Write the docs")]
         );
+        arms.forget_histories_of(&api());
+        assert!(arms.history(&arm).is_err());
+    }
+
+    #[test]
+    fn a_kept_history_outlives_its_arm() {
+        let arms = Arms::default();
+        let (arm, _commands) = arms.add(&api(), &api_repo(), "codex");
+        arms.record(&arm, &json!("It races."));
+        arms.keep_history(&arm);
+        arms.remove(&arm);
+        assert_eq!(arms.history(&arm).unwrap(), [json!("It races.")]);
         arms.forget_histories_of(&api());
         assert!(arms.history(&arm).is_err());
     }

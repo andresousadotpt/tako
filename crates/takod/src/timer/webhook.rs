@@ -63,6 +63,10 @@ impl Timer {
         Ok(id)
     }
 
+    pub fn known_webhook_id(&self, key: &str) -> Option<String> {
+        self.known_webhook(key).map(|webhook| webhook.id.clone())
+    }
+
     pub fn webhook_was_reached(&self, key: &str) -> Option<Timestamp> {
         self.known_webhook(key)?.reached
     }

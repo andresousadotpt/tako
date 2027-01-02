@@ -27,6 +27,19 @@ pub struct AllFound {
     pub to_review: Vec<BotsToReview>,
 }
 
+impl Found {
+    pub fn turn(&self, daemon: &Daemon, on: bool) -> Result<(), RpcError> {
+        let BotId { repo, name } = &self.id;
+        let Some(repo) = repo else {
+            return switches::turn_yours(daemon, Kind::Bots, name, on);
+        };
+        let folder = self.folder.as_deref().filter(|_| on);
+        switches::turn_in_a_repo::<Bot>(daemon, repo, name, folder)?;
+        daemon.timer().starts_over(&key_of(Some(repo), name));
+        Ok(())
+    }
+}
+
 impl StartsOff for Bot {
     const FOLDER: &'static str = BOTS.folder;
 
