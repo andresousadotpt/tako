@@ -60,10 +60,10 @@ pub fn render(
         .min_w_0()
         .h_full()
         .children(banner.map(|banner| banner_bar(banner, cx)))
-        .child(content(selection, views, cx))
+        .child(content(selection, views))
 }
 
-fn content(selection: &Selection, views: &Views, cx: &Context<Workspace>) -> gpui::AnyElement {
+fn content(selection: &Selection, views: &Views) -> gpui::AnyElement {
     match selection {
         Selection::Home => views.new_session.clone().into_any_element(),
         Selection::Page(Page::Bots) => views.bots.clone().into_any_element(),
@@ -73,10 +73,7 @@ fn content(selection: &Selection, views: &Views, cx: &Context<Workspace>) -> gpu
         Selection::Page(Page::Repos) => views.repos.clone().into_any_element(),
         Selection::Page(Page::Schedules) => views.schedules.clone().into_any_element(),
         Selection::Page(Page::Progress) => views.progress.clone().into_any_element(),
-        Selection::Page(page) => match page.empty_state() {
-            Some(empty) => empty_state(&empty, cx).into_any_element(),
-            None => views.arms.clone().into_any_element(),
-        },
+        Selection::Page(Page::ArmsAndLoops) => views.arms.clone().into_any_element(),
         Selection::Settings => views.settings.clone().into_any_element(),
         Selection::Session(_) => views.session.clone().into_any_element(),
     }

@@ -302,7 +302,7 @@ fn a_page_in_the_sidebar_shows_its_empty_state(cx: &mut TestAppContext) {
     let harness = Harness::start(cx);
     harness.click("page-bots", cx);
     assert_eq!(harness.selection(cx), Selection::Page(Page::Bots));
-    assert!(harness.is_on_screen("empty-state", cx));
+    assert!(harness.is_on_screen("no-bots-yet", cx));
 }
 
 #[gpui::test]
